@@ -129,11 +129,11 @@ describe("Notes CRUD & Security Integration Tests", () => {
         .send({ isArchived: true });
 
       const page1 = await request(app)
-        .get("/api/v1/notes?page=1&limit=1&search=c++&tag=WORK&sortBy=title&orderBy=asc")
+        .get("/api/v1/notes?page=1&limit=1&search=c%2B%2B&tag=WORK&sortBy=title&orderBy=asc")
         .set("Authorization", `Bearer ${token}`);
 
       const page2 = await request(app)
-        .get("/api/v1/notes?page=2&limit=1&search=c++&tag=WORK&sortBy=title&orderBy=asc")
+        .get("/api/v1/notes?page=2&limit=1&search=c%2B%2B&tag=WORK&sortBy=title&orderBy=asc")
         .set("Authorization", `Bearer ${token}`);
 
       expect(page1.status).to.equal(200);

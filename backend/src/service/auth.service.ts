@@ -1,6 +1,6 @@
 import bcrypt from "bcrypt";
 import mongoose from "mongoose";
-import { createUser, findUserByEmail } from "../dal/user.dal.js";
+import { createUser, deleteUserById, findUserByEmail } from "../dal/user.dal.js";
 import {
   createSession,
   findSessionById,
@@ -37,36 +37,45 @@ export const registerUser = async ({
     const hashedPassword = await bcrypt.hash(password, 10);
     const content = { name, email, password: hashedPassword };
     const user = await createUser(content);
-    const sessionId = new mongoose.Types.ObjectId();
-    const accessToken = generateAccessToken({ id: user._id.toString(), email });
-    const refreshToken = generateRefreshToken({
-      id: user._id.toString(),
-      email,
-      sessionId: sessionId.toString(),
-    });
-    const hashedRefreshToken = hashToken(refreshToken);
-    const sessionExpiration = getTokenExpirationDate(refreshToken);
 
-    await createSession({
-      _id: sessionId,
-      userId: user._id,
-      refreshToken: hashedRefreshToken,
-      ip,
-      userAgent,
-      expiresAt: sessionExpiration,
-    });
+    try {
+      const sessionId = new mongoose.Types.ObjectId();
+      const accessToken = generateAccessToken({ id: user._id.toString(), email });
+      const refreshToken = generateRefreshToken({
+        id: user._id.toString(),
+        email,
+        sessionId: sessionId.toString(),
+      });
+      const hashedRefreshToken = hashToken(refreshToken);
+      const sessionExpiration = getTokenExpirationDate(refreshToken);
 
-    const userDetails: ISafeUser = {
-      _id: user._id.toString(),
-      name: user.name,
-      email: user.email,
-    };
-    return {
-      user: userDetails,
-      accessToken,
-      refreshToken,
-      refreshTokenExpiresAt: sessionExpiration,
-    };
+      await createSession({
+        _id: sessionId,
+        userId: user._id,
+        refreshToken: hashedRefreshToken,
+        ip,
+        userAgent,
+        expiresAt: sessionExpiration,
+      });
+
+      const userDetails: ISafeUser = {
+        _id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+      };
+      return {
+        user: userDetails,
+        accessToken,
+        refreshToken,
+        refreshTokenExpiresAt: sessionExpiration,
+      };
+    } catch (provisioningError) {
+      try {
+        await deleteUserById(user._id);
+      } catch {
+      }
+      throw provisioningError;
+    }
   } catch (error) {
     throw error;
   }

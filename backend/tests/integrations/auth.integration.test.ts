@@ -1,4 +1,5 @@
 import { expect } from "chai";
+import sinon from "sinon";
 import request from "supertest";
 import app from "../../src/app.js";
 import sessionModel from "../../src/model/Session.model.js";
@@ -114,6 +115,12 @@ describe("Auth & Health Integration Tests", () => {
       expect(refreshRes.status).to.equal(200);
       expect(refreshRes.body.accessToken).to.be.a("string");
 
+      const refreshedMeRes = await request(app)
+        .get("/api/v1/auth/me")
+        .set("Authorization", `Bearer ${refreshRes.body.accessToken as string}`);
+      expect(refreshedMeRes.status).to.equal(200);
+      expect(refreshedMeRes.body.data.user._id).to.equal(regRes.body.user._id);
+
       const logoutRes = await request(app)
         .post("/api/v1/auth/logout")
         .set("Cookie", loginCookies);
@@ -180,6 +187,43 @@ describe("Auth & Health Integration Tests", () => {
       expect(resLogout.status).to.equal(401);
       expect(resLogoutAll.status).to.equal(401);
     } catch (error) {
+      throw error;
+    }
+  });
+
+  it("should roll back partial registration if session creation fails so retry succeeds", async () => {
+    try {
+      const sessionStub = sinon
+        .stub(sessionModel, "create")
+        .rejects(new Error("Simulated DB failure"));
+
+      const failedReg = await request(app).post("/api/v1/auth/register").send({
+        name: "Retry User",
+        email: "retry@test.com",
+        password: "StrongPass@1",
+      });
+      expect(failedReg.status).to.equal(500);
+
+      sessionStub.restore();
+
+      const retryReg = await request(app).post("/api/v1/auth/register").send({
+        name: "Retry User",
+        email: "retry@test.com",
+        password: "StrongPass@1",
+      });
+      expect(retryReg.status).to.equal(201);
+      expect(retryReg.body.user.email).to.equal("retry@test.com");
+
+      const duplicateAfterSuccess = await request(app)
+        .post("/api/v1/auth/register")
+        .send({
+          name: "Retry User",
+          email: "retry@test.com",
+          password: "StrongPass@1",
+        });
+      expect(duplicateAfterSuccess.status).to.equal(400);
+    } catch (error) {
+      sinon.restore();
       throw error;
     }
   });

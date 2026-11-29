@@ -1,7 +1,45 @@
 import dotenv from "dotenv";
-import type { SignOptions } from "jsonwebtoken";
+import jwt, { type SignOptions } from "jsonwebtoken";
 
 dotenv.config();
+
+type JwtExpiresIn = NonNullable<SignOptions["expiresIn"]>;
+
+const parseJwtExpiresIn = (
+  rawValue: string | undefined,
+  defaultValue: JwtExpiresIn,
+  envName: string,
+): JwtExpiresIn => {
+  const trimmed = rawValue?.trim();
+  if (!trimmed) {
+    return defaultValue;
+  }
+
+  const candidate: JwtExpiresIn = /^\d+$/.test(trimmed)
+    ? Number(trimmed)
+    : (trimmed as JwtExpiresIn);
+
+  try {
+    const signed = jwt.sign({ iat: 1000 }, "startup-validation-secret", {
+      expiresIn: candidate,
+    });
+    const decoded = jwt.decode(signed);
+    if (
+      !decoded ||
+      typeof decoded !== "object" ||
+      typeof decoded.exp !== "number" ||
+      decoded.exp <= 1000
+    ) {
+      throw new Error("Non-positive JWT expiration");
+    }
+  } catch {
+    throw new Error(
+      `Invalid ${envName}: "${trimmed}". Expected a positive number of seconds or valid duration string (e.g., "15m", "7d").`,
+    );
+  }
+
+  return candidate;
+};
 
 export interface IConfig {
   PORT: number;
@@ -12,8 +50,8 @@ export interface IConfig {
   JWT: {
     ACCESS_TOKEN: string;
     REFRESH_TOKEN: string;
-    ACCESS_TOKEN_EXPIRES_IN: NonNullable<SignOptions["expiresIn"]>;
-    REFRESH_TOKEN_EXPIRES_IN: NonNullable<SignOptions["expiresIn"]>;
+    ACCESS_TOKEN_EXPIRES_IN: JwtExpiresIn;
+    REFRESH_TOKEN_EXPIRES_IN: JwtExpiresIn;
   };
 }
 
@@ -29,10 +67,16 @@ export const config: IConfig = {
   JWT: {
     ACCESS_TOKEN: process.env.JWT_ACCESS_TOKEN || "",
     REFRESH_TOKEN: process.env.JWT_REFRESH_TOKEN || "",
-    ACCESS_TOKEN_EXPIRES_IN:
-      (process.env.JWT_ACCESS_TOKEN_EXPIRES_IN as NonNullable<SignOptions["expiresIn"]>) || "15m",
-    REFRESH_TOKEN_EXPIRES_IN:
-      (process.env.JWT_REFRESH_TOKEN_EXPIRES_IN as NonNullable<SignOptions["expiresIn"]>) || "7d",
+    ACCESS_TOKEN_EXPIRES_IN: parseJwtExpiresIn(
+      process.env.JWT_ACCESS_TOKEN_EXPIRES_IN,
+      "15m",
+      "JWT_ACCESS_TOKEN_EXPIRES_IN",
+    ),
+    REFRESH_TOKEN_EXPIRES_IN: parseJwtExpiresIn(
+      process.env.JWT_REFRESH_TOKEN_EXPIRES_IN,
+      "7d",
+      "JWT_REFRESH_TOKEN_EXPIRES_IN",
+    ),
   },
 };
 
@@ -47,4 +91,8 @@ for (const key of requiredJwtKeys) {
   if (!config.JWT[key]) {
     throw new Error(`Missing required JWT configuration: JWT_${key}. Check your .env file.`);
   }
+}
+
+if (config.JWT.ACCESS_TOKEN === config.JWT.REFRESH_TOKEN) {
+  throw new Error("JWT_ACCESS_TOKEN and JWT_REFRESH_TOKEN must be different values.");
 }
