@@ -8,7 +8,9 @@
     "start": "node dist/server.js",
     "dev": "tsx watch server.ts",
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc -p tsconfig.test.json --noEmit",
+    "test": "mocha --config .mocharc.json",
+    "test:coverage": "c8 mocha --config .mocharc.json"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
@@ -26,14 +28,24 @@
   },
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
+    "@types/chai": "^5.2.3",
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
+    "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.6",
     "@types/sanitize-html": "^2.16.2",
+    "@types/sinon": "^22.0.2",
+    "@types/supertest": "^7.2.1",
+    "c8": "^12.0.0",
+    "chai": "^6.3.0",
+    "mocha": "^12.0.3",
+    "mongodb-memory-server": "^11.4.0",
     "nodemon": "^3.1.9",
     "pino-pretty": "^13.0.0",
+    "sinon": "^22.1.0",
+    "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
