@@ -34,3 +34,13 @@ export const findUserById = async (
     throw error;
   }
 };
+
+export const deleteUserById = async (
+  id: string | Types.ObjectId,
+): Promise<IUserDocument | null> => {
+  try {
+    return await userModel.findByIdAndDelete(id);
+  } catch (error) {
+    throw error;
+  }
+};

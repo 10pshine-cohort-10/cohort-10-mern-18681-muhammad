@@ -1,0 +1,9 @@
+{
+  "extension": ["ts"],
+  "spec": "tests/**/*.test.ts",
+  "node-option": ["import=tsx"],
+  "require": ["./tests/setup.ts"],
+  "timeout": 30000,
+  "recursive": true,
+  "exit": true
+}
