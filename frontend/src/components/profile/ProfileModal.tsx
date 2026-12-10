@@ -82,31 +82,27 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
         </div>
 
         <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-          Your session uses short-lived in-memory access tokens backed by
-          HttpOnly refresh cookies. Use &ldquo;Sign Out All Devices&rdquo; if
-          you signed in on a shared machine.
+          Manage your active session. Sign out on all devices if you left
+          FlowNote open on another computer.
         </p>
 
-        <div className="space-y-2.5 pt-1">
+        <div className="flex flex-col gap-2.5 pt-1">
           <button
             type="button"
             disabled={busyAction !== null}
             onClick={() => void handleLogout()}
-            className="w-full py-2.5 px-4 rounded-xl bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] disabled:opacity-60 text-[var(--accent-fg)] text-xs font-semibold transition cursor-pointer"
+            className="w-full py-2.5 px-4 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-input)] disabled:opacity-60 text-[var(--text-primary)] text-xs font-medium transition cursor-pointer"
           >
-            {busyAction === "logout" ? "Signing out..." : "Sign Out (This Device)"}
+            {busyAction === "logout"
+              ? "Signing out..."
+              : "Sign Out (This Device)"}
           </button>
 
           <button
             type="button"
             disabled={busyAction !== null}
             onClick={() => void handleLogoutAll()}
-            className="w-full py-2.5 px-4 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-60"
-            style={{
-              backgroundColor: "var(--bg-danger)",
-              borderColor: "var(--border-danger)",
-              color: "var(--text-danger)",
-            }}
+            className="w-full py-2.5 px-4 rounded-lg border border-[var(--border-hairline)] bg-transparent hover:bg-red-600 hover:border-red-600 hover:text-white disabled:opacity-60 text-[var(--text-danger)] text-xs font-medium transition cursor-pointer"
           >
             {busyAction === "logoutAll"
               ? "Revoking all sessions..."

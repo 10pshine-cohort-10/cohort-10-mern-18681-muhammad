@@ -61,7 +61,8 @@ export function SearchToolbar({
           <SearchIcon className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             ref={searchInputRef}
-            type="search"
+            type="text"
+            role="searchbox"
             aria-label="Search notes"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
