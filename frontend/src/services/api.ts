@@ -144,4 +144,11 @@ export const authService = {
       setAccessToken(null);
     }
   },
+  logoutAll: async (): Promise<void> => {
+  try {
+    await api.post("/auth/logout-all");
+  } finally {
+    setAccessToken(null);
+  }
+},
 };

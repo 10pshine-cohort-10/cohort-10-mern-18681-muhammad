@@ -178,6 +178,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
     }
   };
+  const logoutAll = async (): Promise<void> => {
+  latestAuthOwnerId += 1;
+  inFlightRestoreRef.current = null;
+  setLogoutError(null);
+  try {
+    await authService.logoutAll();
+  } catch (error) {
+    setLogoutError(
+      "Signed out on this device, but revoking all server sessions could not be confirmed.",
+    );
+    throw error;
+  } finally {
+    setUser(null);
+  }
+};
 
   return (
     <AuthContext.Provider
@@ -191,6 +206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
+        logoutAll,
         retrySession,
       }}
     >
