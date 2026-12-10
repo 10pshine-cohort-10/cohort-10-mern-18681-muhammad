@@ -10,6 +10,8 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   sessionError: string | null;
+  logoutError: string | null;
+  clearLogoutError: () => void;
   login: (payload: LoginPayload) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
   logout: () => Promise<void>;

@@ -120,13 +120,15 @@ export const authService = {
     return data;
   },
 
-  refresh: async (): Promise<RefreshResponse> => {
+  refresh: async (shouldSetToken = true): Promise<RefreshResponse> => {
     const { data } = await axios.post<RefreshResponse>(
       "/api/v1/auth/refresh",
       {},
       { withCredentials: true },
     );
-    setAccessToken(data.accessToken);
+    if (shouldSetToken) {
+      setAccessToken(data.accessToken);
+    }
     return data;
   },
 

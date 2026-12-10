@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { ProtectedRoute, PublicRoute } from "./components/RouteGuards";
 import { useAuth } from "./context/auth";
@@ -7,6 +8,18 @@ import { AuthPage } from "./pages/AuthPage";
 function DashboardShell() {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const handleSignOut = async (): Promise<void> => {
+    setIsSigningOut(true);
+    try {
+      await logout();
+    } catch (error) {
+      console.warn("Server logout failed; cleared local session:", error);
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] p-8">
@@ -28,10 +41,11 @@ function DashboardShell() {
             </button>
             <button
               type="button"
-              onClick={() => void logout()}
-              className="px-4 py-2 rounded-lg bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] text-[var(--accent-fg)] text-xs font-semibold transition cursor-pointer"
+              disabled={isSigningOut}
+              onClick={() => void handleSignOut()}
+              className="px-4 py-2 rounded-lg bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] disabled:opacity-60 disabled:cursor-not-allowed text-[var(--accent-fg)] text-xs font-semibold transition cursor-pointer"
             >
-              Sign Out
+              {isSigningOut ? "Signing Out..." : "Sign Out"}
             </button>
           </div>
         </div>

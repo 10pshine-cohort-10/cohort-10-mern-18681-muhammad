@@ -275,7 +275,7 @@ export function AuthPage({ mode }: AuthPageProps) {
   const isRegister = mode === "register";
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, register } = useAuth();
+  const { login, register, logoutError, clearLogoutError } = useAuth();
   const { theme, toggleTheme } = useTheme();
 
   const [name, setName] = useState("");
@@ -292,12 +292,14 @@ export function AuthPage({ mode }: AuthPageProps) {
 
   const switchMode = (nextMode: AuthMode) => {
     setErrorMessage(null);
+    clearLogoutError();
     navigate(nextMode === "login" ? "/login" : "/register");
   };
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
+    clearLogoutError();
 
     if (isRegister) {
       if (name.trim().length < 3) {
@@ -394,6 +396,19 @@ export function AuthPage({ mode }: AuthPageProps) {
                   : "Sign in to restore your synced notes."}
               </p>
             </div>
+
+            {logoutError && !errorMessage && (
+              <div
+                role="status"
+                className="rounded-lg border px-3 py-2 text-xs font-medium"
+                style={{
+                  borderColor: "var(--accent-amber)",
+                  color: "var(--accent-amber)",
+                }}
+              >
+                {logoutError}
+              </div>
+            )}
 
             {errorMessage && (
               <div
