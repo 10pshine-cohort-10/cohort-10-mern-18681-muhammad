@@ -21,7 +21,7 @@ export function ProtectedRoute() {
       <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] p-6">
         <div
           role="alert"
-          className="max-w-sm w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-center space-y-4"
+          className="max-w-sm w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)] p-6 text-center space-y-4"
         >
           <h2 className="text-base font-semibold text-[var(--text-primary)]">
             Connection Interrupted
