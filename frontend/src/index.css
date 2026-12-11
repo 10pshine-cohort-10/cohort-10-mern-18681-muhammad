@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #0b0d12;
+  --bg-surface: #121620;
+  --bg-elevated: #1a2030;
+  --bg-input: #0e121a;
+  --border-hairline: #23293a;
+  --accent-amber: #f59e0b;
+  --accent-amber-hover: #d97706;
+  --accent-fg: #0b0d12;
+  --text-primary: #f3f4f6;
+  --text-muted: #9ca3af;
+  --text-success: #34d399;
+  --text-danger: #f87171;
+  --bg-danger: rgba(239, 68, 68, 0.12);
+  --border-danger: rgba(239, 68, 68, 0.4);
+  --shadow-card: 0 22px 48px -20px rgba(0, 0, 0, 0.72);
+  --hero-glow: radial-gradient(
+    circle at 46% 44%,
+    rgba(245, 158, 11, 0.16) 0%,
+    rgba(245, 158, 11, 0.05) 35%,
+    transparent 68%
+  );
+}
+
+[data-theme="light"] {
+  --bg-canvas: #efeae0;
+  --bg-surface: #ffffff;
+  --bg-elevated: #e6dfd3;
+  --bg-input: #faf8f4;
+  --border-hairline: #cfc6b8;
+  --accent-amber: #b45309;
+  --accent-amber-hover: #92400e;
+  --accent-fg: #ffffff;
+  --text-primary: #18181b;
+  --text-muted: #52525b;
+  --text-success: #047857;
+  --text-danger: #b91c1c;
+  --bg-danger: #fef2f2;
+  --border-danger: #fca5a5;
+  --shadow-card:
+    0 18px 38px -18px rgba(24, 24, 27, 0.16),
+    0 2px 6px -1px rgba(24, 24, 27, 0.06);
+  --hero-glow: radial-gradient(
+    circle at 42% 40%,
+    rgba(217, 119, 6, 0.18) 0%,
+    rgba(245, 158, 11, 0.08) 42%,
+    rgba(232, 224, 210, 0.92) 100%
+  );
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-serif-display {
+  font-family: "Newsreader", Georgia, serif;
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", monospace;
+}
+
+.obsidian-hero-glow {
+  background-color: var(--bg-canvas);
+  background-image: var(--hero-glow);
+}
+
+.flownote-rich-content h1,
+.flownote-rich-content h2,
+.flownote-rich-content h3 {
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 0.35rem;
+  line-height: 1.3;
+}
+
+.flownote-rich-content h1 {
+  font-size: 1.25rem;
+}
+
+.flownote-rich-content h2 {
+  font-size: 1.125rem;
+}
+
+.flownote-rich-content h3 {
+  font-size: 1rem;
+}
+
+.flownote-rich-content p {
+  margin-bottom: 0.35rem;
+}
+
+.flownote-rich-content p:last-child,
+.flownote-rich-content h2:last-child,
+.flownote-rich-content ul:last-child,
+.flownote-rich-content ol:last-child,
+.flownote-rich-content blockquote:last-child,
+.flownote-rich-content pre:last-child {
+  margin-bottom: 0;
+}
+
+.flownote-rich-content ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin-bottom: 0.35rem;
+}
+
+.flownote-rich-content ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+  margin-bottom: 0.35rem;
+}
+
+.flownote-rich-content blockquote {
+  border-left: 3px solid var(--accent-amber);
+  padding: 0.25rem 0.75rem;
+  margin-bottom: 0.4rem;
+  background-color: color-mix(in srgb, var(--accent-amber) 7%, transparent);
+  border-radius: 0 0.5rem 0.5rem 0;
+  font-style: italic;
+  color: var(--text-primary);
+}
+
+.flownote-rich-content pre {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.8em;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  margin-bottom: 0.4rem;
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.flownote-rich-content code {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.85em;
+  background-color: var(--bg-elevated);
+  padding: 0.1rem 0.3rem;
+  border-radius: 0.25rem;
+}
+
+.flownote-rich-content a {
+  color: var(--accent-amber);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.flownote-card-preview {
+  max-height: 5.5rem;
+  overflow: hidden;
+  position: relative;
+}
+
+.flownote-card-preview h1,
+.flownote-card-preview h2,
+.flownote-card-preview h3 {
+  font-size: 0.8125rem;
+  margin-bottom: 0.2rem;
+}
+
+.flownote-card-preview p,
+.flownote-card-preview ul,
+.flownote-card-preview ol,
+.flownote-card-preview blockquote,
+.flownote-card-preview pre {
+  margin-bottom: 0.2rem;
+}
