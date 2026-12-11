@@ -14,6 +14,7 @@ interface SearchToolbarProps {
   totalCount: number;
   isArchived: boolean;
   onOpenMobileMenu: () => void;
+  isModalOpen?: boolean;
 }
 
 export function SearchToolbar({
@@ -28,11 +29,18 @@ export function SearchToolbar({
   totalCount,
   isArchived,
   onOpenMobileMenu,
+  isModalOpen = false,
 }: SearchToolbarProps) {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        isModalOpen ||
+        document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -43,7 +51,7 @@ export function SearchToolbar({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, []);
+  }, [isModalOpen]);
 
   return (
     <header className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 backdrop-blur-md px-4 py-3 sm:px-6 space-y-2.5">
@@ -64,6 +72,7 @@ export function SearchToolbar({
             type="text"
             role="searchbox"
             aria-label="Search notes"
+            maxLength={100}
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search notes by title or content..."

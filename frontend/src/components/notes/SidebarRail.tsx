@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   ArchiveBoxIcon,
   BrandNibIcon,
@@ -34,6 +35,33 @@ export function SidebarRail({
   mobileOpen,
   onCloseMobile,
 }: SidebarRailProps) {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return true;
+    }
+    return window.matchMedia("(min-width: 1024px)").matches;
+  });
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const mediaQuery = window.matchMedia("(min-width: 1024px)");
+    const handleChange = (event: MediaQueryListEvent) => {
+      setIsDesktop(event.matches);
+    };
+    mediaQuery.addEventListener("change", handleChange);
+    return () => {
+      mediaQuery.removeEventListener("change", handleChange);
+    };
+  }, []);
+
   const initials = userName
     .split(" ")
     .filter(Boolean)
@@ -63,6 +91,8 @@ export function SidebarRail({
 
       <aside
         aria-label="Workspace navigation"
+        inert={!isDesktop && !mobileOpen}
+        aria-hidden={!isDesktop && !mobileOpen}
         className={`fixed inset-y-0 left-0 z-40 w-64 shrink-0 flex flex-col justify-between border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 transition-transform duration-200 lg:static lg:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}

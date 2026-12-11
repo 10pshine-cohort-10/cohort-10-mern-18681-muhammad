@@ -155,18 +155,27 @@ const findEditableUnit = (
 ): HTMLElement | null => {
   let current: Node | null = node;
   let fallbackDirectChild: HTMLElement | null = null;
+  let topLevelListItem: HTMLElement | null = null;
+
   while (current && current !== editorEl) {
     if (current instanceof HTMLElement) {
-      if (current.tagName.toUpperCase() === "LI") {
-        return current;
-      }
-      if (current.parentNode === editorEl) {
+      const parent = current.parentNode;
+      if (parent === editorEl) {
         fallbackDirectChild = current;
+      } else if (
+        current.tagName.toUpperCase() === "LI" &&
+        parent instanceof HTMLElement &&
+        (parent.tagName.toUpperCase() === "UL" ||
+          parent.tagName.toUpperCase() === "OL") &&
+        parent.parentNode === editorEl
+      ) {
+        topLevelListItem = current;
       }
     }
     current = current.parentNode;
   }
-  return fallbackDirectChild;
+
+  return topLevelListItem ?? fallbackDirectChild;
 };
 
 export function NoteEditor({
@@ -179,7 +188,11 @@ export function NoteEditor({
   const [title, setTitle] = useState(note?.title ?? "");
   const [tags, setTags] = useState<string[]>(note?.tags ?? []);
   const [tagInput, setTagInput] = useState("");
-  const [isPinned, setIsPinned] = useState(note?.isPinned ?? false);
+  const [localPinned, setLocalPinned] = useState(note?.isPinned ?? false);
+  const [hasLocalPinEdit, setHasLocalPinEdit] = useState(false);
+  const effectiveIsPinned = hasLocalPinEdit
+    ? localPinned
+    : (note?.isPinned ?? localPinned);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
   const [linkBarOpen, setLinkBarOpen] = useState(false);
@@ -291,6 +304,9 @@ export function NoteEditor({
   };
 
   const handleEditorInput = () => {
+    if (isSaving) {
+      return;
+    }
     ensureRootParagraph();
     syncEditorContent();
     refreshActiveFormats();
@@ -329,7 +345,7 @@ export function NoteEditor({
 
   const applyFormat = (command: string, value?: string) => {
     const editorEl = editorRef.current;
-    if (!editorEl) {
+    if (!editorEl || isSaving) {
       return;
     }
     editorEl.focus();
@@ -343,7 +359,7 @@ export function NoteEditor({
 
   const toggleBlockFormat = (targetTag: "H2" | "BLOCKQUOTE" | "PRE") => {
     const editorEl = editorRef.current;
-    if (!editorEl) {
+    if (!editorEl || isSaving) {
       return;
     }
 
@@ -424,6 +440,16 @@ export function NoteEditor({
         }
         if (touchedSet.has(item)) {
           untouchedListBucket = null;
+          const nestedLists = Array.from(item.children).filter(
+            (child): child is HTMLElement =>
+              child instanceof HTMLElement &&
+              (child.tagName.toUpperCase() === "UL" ||
+                child.tagName.toUpperCase() === "OL"),
+          );
+          for (const nested of nestedLists) {
+            item.removeChild(nested);
+          }
+
           const replacement = document.createElement(nextTagName);
           while (item.firstChild) {
             replacement.appendChild(item.firstChild);
@@ -438,6 +464,9 @@ export function NoteEditor({
             endContainer = replacement;
           }
           fragment.appendChild(replacement);
+          for (const nested of nestedLists) {
+            fragment.appendChild(nested);
+          }
         } else {
           if (!untouchedListBucket) {
             untouchedListBucket = document.createElement(listTag);
@@ -486,6 +515,9 @@ export function NoteEditor({
   };
 
   const openLinkBar = () => {
+    if (isSaving) {
+      return;
+    }
     const selection = window.getSelection();
     if (
       selection &&
@@ -602,15 +634,23 @@ export function NoteEditor({
     }
 
     try {
-      await onSave(
-        {
-          title: trimmedTitle,
-          content: sanitizedHtml,
-          tags,
-          isPinned,
-        },
-        note?._id,
-      );
+      const payload: CreateNotePayload | UpdateNotePayload = isEditing
+        ? {
+            title: trimmedTitle,
+            content: sanitizedHtml,
+            tags,
+            ...(hasLocalPinEdit ? { isPinned: effectiveIsPinned } : {}),
+          }
+        : {
+            title: trimmedTitle,
+            content: sanitizedHtml,
+            tags,
+            isPinned: effectiveIsPinned,
+          };
+
+      await onSave(payload, note?._id);
+      setHasLocalPinEdit(false);
+      setLocalPinned(effectiveIsPinned);
       setSavedToast(true);
     } catch (error) {
       setErrorMessage(
@@ -643,23 +683,28 @@ export function NoteEditor({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setIsPinned((prev) => !prev)}
-            aria-pressed={isPinned}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
-              isPinned
+            disabled={isSaving}
+            onClick={() => {
+              setLocalPinned(!effectiveIsPinned);
+              setHasLocalPinEdit(true);
+            }}
+            aria-pressed={effectiveIsPinned}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+              effectiveIsPinned
                 ? "border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]"
                 : "border-[var(--border-hairline)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <PinIcon filled={isPinned} className="w-3.5 h-3.5" />
-            <span>{isPinned ? "Pinned" : "Pin"}</span>
+            <PinIcon filled={effectiveIsPinned} className="w-3.5 h-3.5" />
+            <span>{effectiveIsPinned ? "Pinned" : "Pin"}</span>
           </button>
 
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
             aria-label="Close editor"
-            className="p-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
+            className="p-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-50 transition cursor-pointer"
           >
             <CloseIcon />
           </button>
@@ -694,10 +739,11 @@ export function NoteEditor({
               type="text"
               maxLength={100}
               required
+              disabled={isSaving}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Note title..."
-              className="w-full bg-transparent text-xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:outline-none"
+              className="w-full bg-transparent text-xl font-semibold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:outline-none disabled:opacity-60"
             />
           </div>
 
@@ -708,10 +754,11 @@ export function NoteEditor({
           >
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleBlockFormat("H2")}
               aria-pressed={activeFormats.blockTag === "H2"}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
                 activeFormats.blockTag === "H2"
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -721,10 +768,11 @@ export function NoteEditor({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("bold")}
               aria-pressed={activeFormats.bold}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
                 activeFormats.bold
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -734,10 +782,11 @@ export function NoteEditor({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("italic")}
               aria-pressed={activeFormats.italic}
-              className={`px-2.5 py-1 rounded-lg text-xs italic font-serif transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs italic font-serif transition cursor-pointer disabled:opacity-50 ${
                 activeFormats.italic
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -747,10 +796,11 @@ export function NoteEditor({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("underline")}
               aria-pressed={activeFormats.underline}
-              className={`px-2.5 py-1 rounded-lg text-xs underline transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs underline transition cursor-pointer disabled:opacity-50 ${
                 activeFormats.underline
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -760,10 +810,11 @@ export function NoteEditor({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("insertUnorderedList")}
               aria-pressed={activeFormats.unorderedList}
-              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50 ${
                 activeFormats.unorderedList
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -773,10 +824,11 @@ export function NoteEditor({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("insertOrderedList")}
               aria-pressed={activeFormats.orderedList}
-              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50 ${
                 activeFormats.orderedList
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -786,10 +838,11 @@ export function NoteEditor({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleBlockFormat("BLOCKQUOTE")}
               aria-pressed={activeFormats.blockTag === "BLOCKQUOTE"}
-              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50 ${
                 activeFormats.blockTag === "BLOCKQUOTE"
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -799,10 +852,11 @@ export function NoteEditor({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleBlockFormat("PRE")}
               aria-pressed={activeFormats.blockTag === "PRE"}
-              className={`px-2.5 py-1 rounded-lg font-mono-code text-xs transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg font-mono-code text-xs transition cursor-pointer disabled:opacity-50 ${
                 activeFormats.blockTag === "PRE"
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -812,10 +866,11 @@ export function NoteEditor({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onMouseDown={(e) => e.preventDefault()}
               onClick={openLinkBar}
               aria-pressed={linkBarOpen}
-              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer ${
+              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50 ${
                 linkBarOpen
                   ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
                   : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
@@ -833,6 +888,7 @@ export function NoteEditor({
               <input
                 id="note-link-url"
                 type="url"
+                disabled={isSaving}
                 value={linkUrl}
                 onChange={(e) => setLinkUrl(e.target.value)}
                 onKeyDown={(e) => {
@@ -845,19 +901,21 @@ export function NoteEditor({
                   }
                 }}
                 placeholder="https://example.com"
-                className="flex-1 min-w-[180px] rounded-lg px-2.5 py-1.5 text-xs bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)]"
+                className="flex-1 min-w-[180px] rounded-lg px-2.5 py-1.5 text-xs bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] disabled:opacity-60"
               />
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={applyLinkUrl}
-                className="px-3 py-1.5 rounded-lg bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] text-[var(--accent-fg)] text-xs font-semibold cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] text-[var(--accent-fg)] text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 Apply
               </button>
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={() => setLinkBarOpen(false)}
-                className="px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -871,16 +929,17 @@ export function NoteEditor({
             <div
               id="note-content-editor"
               ref={editorRef}
-              contentEditable
+              contentEditable={!isSaving}
               suppressContentEditableWarning
               role="textbox"
               aria-multiline="true"
+              aria-disabled={isSaving}
               aria-label="Note Content"
               onFocus={ensureRootParagraph}
               onInput={handleEditorInput}
               onKeyUp={refreshActiveFormats}
               onMouseUp={refreshActiveFormats}
-              className="flownote-rich-content min-h-[220px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] p-4 text-sm leading-relaxed text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] focus:ring-2 focus:ring-[var(--accent-amber)]/20"
+              className={`flownote-rich-content min-h-[220px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] p-4 text-sm leading-relaxed text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-amber)] focus:ring-2 focus:ring-[var(--accent-amber)]/20 ${isSaving ? "opacity-60 cursor-not-allowed" : ""}`}
             />
           </div>
 
@@ -896,16 +955,18 @@ export function NoteEditor({
               <input
                 id="note-tag-input"
                 type="text"
+                disabled={isSaving}
                 value={tagInput}
                 onChange={(e) => setTagInput(e.target.value)}
                 onKeyDown={handleTagKeyDown}
                 placeholder="Add a tag and press Enter..."
-                className="flex-1 rounded-lg px-3 py-1.5 text-xs bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 focus:outline-none focus:border-[var(--accent-amber)]"
+                className="flex-1 rounded-lg px-3 py-1.5 text-xs bg-[var(--bg-input)] border border-[var(--border-hairline)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/60 focus:outline-none focus:border-[var(--accent-amber)] disabled:opacity-60"
               />
               <button
                 type="button"
+                disabled={isSaving}
                 onClick={addTag}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] hover:border-[var(--accent-amber)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] hover:border-[var(--accent-amber)] text-xs font-medium text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
               >
                 <PlusIcon className="w-3.5 h-3.5" />
                 <span>Add</span>
@@ -922,9 +983,10 @@ export function NoteEditor({
                     #{tag}
                     <button
                       type="button"
+                      disabled={isSaving}
                       onClick={() => removeTag(tag)}
                       aria-label={`Remove tag ${tag}`}
-                      className="text-[var(--text-muted)] hover:text-[var(--text-danger)] cursor-pointer"
+                      className="text-[var(--text-muted)] hover:text-[var(--text-danger)] cursor-pointer disabled:opacity-50"
                     >
                       <CloseIcon className="w-3 h-3" />
                     </button>
@@ -938,8 +1000,9 @@ export function NoteEditor({
         <div className="px-5 py-3.5 border-t border-[var(--border-hairline)] bg-[var(--bg-input)]/50 flex items-center justify-end gap-2.5">
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition cursor-pointer"
+            className="px-4 py-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-primary)] transition cursor-pointer disabled:opacity-50"
           >
             Cancel
           </button>

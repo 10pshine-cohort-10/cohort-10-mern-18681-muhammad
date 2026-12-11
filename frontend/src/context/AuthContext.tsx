@@ -8,6 +8,8 @@ import axios from "axios";
 import { AuthContext } from "./auth";
 import {
   authService,
+  bumpAuthGeneration,
+  getAuthGeneration,
   registerUnauthorizedHandler,
   setAccessToken,
 } from "../services/api";
@@ -23,8 +25,6 @@ interface RestoreResult {
   isCurrentOwner: boolean;
 }
 
-let latestAuthOwnerId = 0;
-
 const isNetworkOrServerUnavailable = (error: unknown): boolean => {
   if (!axios.isAxiosError(error)) {
     return false;
@@ -36,13 +36,13 @@ const isNetworkOrServerUnavailable = (error: unknown): boolean => {
 };
 
 const runSessionRestore = (
-  ownerId: number,
+  ownerGen: number,
   onSettled?: () => void,
 ): Promise<RestoreResult> => {
   return (async (): Promise<RestoreResult> => {
     try {
       const refreshData = await authService.refresh(false);
-      if (ownerId !== latestAuthOwnerId) {
+      if (ownerGen !== getAuthGeneration()) {
         return { user: null, sessionError: null, isCurrentOwner: false };
       }
 
@@ -51,7 +51,7 @@ const runSessionRestore = (
       }
 
       const me = await authService.getMe();
-      if (ownerId !== latestAuthOwnerId) {
+      if (ownerGen !== getAuthGeneration()) {
         return { user: null, sessionError: null, isCurrentOwner: false };
       }
 
@@ -61,7 +61,7 @@ const runSessionRestore = (
         isCurrentOwner: true,
       };
     } catch (error) {
-      if (ownerId === latestAuthOwnerId) {
+      if (ownerGen === getAuthGeneration()) {
         setAccessToken(null);
       }
       return {
@@ -69,7 +69,7 @@ const runSessionRestore = (
         sessionError: isNetworkOrServerUnavailable(error)
           ? "Unable to reach the server. Please check your connection and retry."
           : null,
-        isCurrentOwner: ownerId === latestAuthOwnerId,
+        isCurrentOwner: ownerGen === getAuthGeneration(),
       };
     } finally {
       onSettled?.();
@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const inFlightRestoreRef = useRef<{
-    ownerId: number;
+    ownerGen: number;
     promise: Promise<RestoreResult>;
   } | null>(null);
 
@@ -91,20 +91,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
 
     registerUnauthorizedHandler(() => {
+      bumpAuthGeneration();
+      inFlightRestoreRef.current = null;
       setUser(null);
     });
 
     if (
       !inFlightRestoreRef.current ||
-      inFlightRestoreRef.current.ownerId !== latestAuthOwnerId
+      inFlightRestoreRef.current.ownerGen !== getAuthGeneration()
     ) {
-      const ownerId = ++latestAuthOwnerId;
-      const promise = runSessionRestore(ownerId, () => {
-        if (inFlightRestoreRef.current?.ownerId === ownerId) {
+      const ownerGen = bumpAuthGeneration();
+      const promise = runSessionRestore(ownerGen, () => {
+        if (inFlightRestoreRef.current?.ownerGen === ownerGen) {
           inFlightRestoreRef.current = null;
         }
       });
-      inFlightRestoreRef.current = { ownerId, promise };
+      inFlightRestoreRef.current = { ownerGen, promise };
     }
 
     void inFlightRestoreRef.current.promise.then((result) => {
@@ -128,13 +130,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const retrySession = async (): Promise<void> => {
     setSessionError(null);
     setIsLoading(true);
-    const ownerId = ++latestAuthOwnerId;
-    const promise = runSessionRestore(ownerId, () => {
-      if (inFlightRestoreRef.current?.ownerId === ownerId) {
+    const ownerGen = bumpAuthGeneration();
+    const promise = runSessionRestore(ownerGen, () => {
+      if (inFlightRestoreRef.current?.ownerGen === ownerGen) {
         inFlightRestoreRef.current = null;
       }
     });
-    inFlightRestoreRef.current = { ownerId, promise };
+    inFlightRestoreRef.current = { ownerGen, promise };
 
     const result = await promise;
     if (!result.isCurrentOwner) {
@@ -146,7 +148,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const login = async (payload: LoginPayload): Promise<void> => {
-    latestAuthOwnerId += 1;
     inFlightRestoreRef.current = null;
     const res = await authService.login(payload);
     setSessionError(null);
@@ -155,7 +156,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const register = async (payload: RegisterPayload): Promise<void> => {
-    latestAuthOwnerId += 1;
     inFlightRestoreRef.current = null;
     const res = await authService.register(payload);
     setSessionError(null);
@@ -164,7 +164,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async (): Promise<void> => {
-    latestAuthOwnerId += 1;
     inFlightRestoreRef.current = null;
     setLogoutError(null);
     try {
@@ -178,21 +177,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
     }
   };
+
   const logoutAll = async (): Promise<void> => {
-  latestAuthOwnerId += 1;
-  inFlightRestoreRef.current = null;
-  setLogoutError(null);
-  try {
-    await authService.logoutAll();
-  } catch (error) {
-    setLogoutError(
-      "Signed out on this device, but revoking all server sessions could not be confirmed.",
-    );
-    throw error;
-  } finally {
-    setUser(null);
-  }
-};
+    inFlightRestoreRef.current = null;
+    setLogoutError(null);
+    try {
+      await authService.logoutAll();
+    } catch (error) {
+      setLogoutError(
+        "Signed out on this device, but revoking all server sessions could not be confirmed.",
+      );
+      throw error;
+    } finally {
+      setUser(null);
+    }
+  };
 
   return (
     <AuthContext.Provider

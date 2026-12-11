@@ -9,7 +9,19 @@ import type {
 
 let accessTokenMemory: string | null = null;
 let onUnauthorizedCallback: (() => void) | null = null;
-let refreshPromise: Promise<string> | null = null;
+let currentAuthGeneration = 0;
+let activeRefresh: {
+  generation: number;
+  promise: Promise<string>;
+} | null = null;
+
+export const getAuthGeneration = (): number => currentAuthGeneration;
+
+export const bumpAuthGeneration = (): number => {
+  currentAuthGeneration += 1;
+  activeRefresh = null;
+  return currentAuthGeneration;
+};
 
 export const setAccessToken = (token: string | null): void => {
   accessTokenMemory = token;
@@ -31,6 +43,7 @@ export const api = axios.create({
 
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
+  _authGeneration?: number;
 }
 
 const AUTH_BYPASS_PATHS = [
@@ -41,7 +54,15 @@ const AUTH_BYPASS_PATHS = [
   "/auth/logout-all",
 ];
 
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+const isExplicitAuthRejection = (error: unknown): boolean => {
+  if (!axios.isAxiosError(error) || !error.response) {
+    return false;
+  }
+  return error.response.status === 401 || error.response.status === 403;
+};
+
+api.interceptors.request.use((config: RetryableRequestConfig) => {
+  config._authGeneration = currentAuthGeneration;
   if (accessTokenMemory) {
     config.headers.Authorization = `Bearer ${accessTokenMemory}`;
   }
@@ -68,11 +89,18 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    const requestGeneration =
+      originalRequest._authGeneration ?? currentAuthGeneration;
+    if (requestGeneration !== currentAuthGeneration) {
+      return Promise.reject(error);
+    }
+
     originalRequest._retry = true;
 
     try {
-      if (!refreshPromise) {
-        refreshPromise = axios
+      if (!activeRefresh || activeRefresh.generation !== requestGeneration) {
+        const genAtStart = requestGeneration;
+        const promise = axios
           .post<RefreshResponse>(
             "/api/v1/auth/refresh",
             {},
@@ -80,21 +108,35 @@ api.interceptors.response.use(
           )
           .then((res) => {
             const nextToken = res.data.accessToken;
-            setAccessToken(nextToken);
+            if (genAtStart === currentAuthGeneration) {
+              setAccessToken(nextToken);
+            }
             return nextToken;
           })
           .finally(() => {
-            refreshPromise = null;
+            if (activeRefresh?.generation === genAtStart) {
+              activeRefresh = null;
+            }
           });
+        activeRefresh = { generation: genAtStart, promise };
       }
 
-      const freshToken = await refreshPromise;
+      const freshToken = await activeRefresh.promise;
+      if (requestGeneration !== currentAuthGeneration) {
+        return Promise.reject(new Error("Session changed during token refresh."));
+      }
+
       originalRequest.headers.Authorization = `Bearer ${freshToken}`;
       return api(originalRequest);
     } catch (refreshError) {
-      setAccessToken(null);
-      if (onUnauthorizedCallback) {
-        onUnauthorizedCallback();
+      if (
+        requestGeneration === currentAuthGeneration &&
+        isExplicitAuthRejection(refreshError)
+      ) {
+        setAccessToken(null);
+        if (onUnauthorizedCallback) {
+          onUnauthorizedCallback();
+        }
       }
       return Promise.reject(refreshError);
     }
@@ -103,20 +145,26 @@ api.interceptors.response.use(
 
 export const authService = {
   register: async (payload: RegisterPayload): Promise<AuthSuccessResponse> => {
+    const callGen = bumpAuthGeneration();
     const { data } = await api.post<AuthSuccessResponse>(
       "/auth/register",
       payload,
     );
-    setAccessToken(data.accessToken);
+    if (callGen === currentAuthGeneration) {
+      setAccessToken(data.accessToken);
+    }
     return data;
   },
 
   login: async (payload: LoginPayload): Promise<AuthSuccessResponse> => {
+    const callGen = bumpAuthGeneration();
     const { data } = await api.post<AuthSuccessResponse>(
       "/auth/login",
       payload,
     );
-    setAccessToken(data.accessToken);
+    if (callGen === currentAuthGeneration) {
+      setAccessToken(data.accessToken);
+    }
     return data;
   },
 
@@ -138,17 +186,20 @@ export const authService = {
   },
 
   logout: async (): Promise<void> => {
+    bumpAuthGeneration();
     try {
       await api.post("/auth/logout");
     } finally {
       setAccessToken(null);
     }
   },
+
   logoutAll: async (): Promise<void> => {
-  try {
-    await api.post("/auth/logout-all");
-  } finally {
-    setAccessToken(null);
-  }
-},
+    bumpAuthGeneration();
+    try {
+      await api.post("/auth/logout-all");
+    } finally {
+      setAccessToken(null);
+    }
+  },
 };
