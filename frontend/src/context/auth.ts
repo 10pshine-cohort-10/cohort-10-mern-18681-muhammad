@@ -15,6 +15,7 @@ export interface AuthContextValue {
   login: (payload: LoginPayload) => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
   retrySession: () => Promise<void>;
 }
 
