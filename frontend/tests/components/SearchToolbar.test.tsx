@@ -19,26 +19,34 @@ const createDefaultProps = () => ({
 
 describe("SearchToolbar", () => {
   it("enforces maxLength 100 and fires search updates cleanly", async () => {
-    const user = userEvent.setup();
-    const props = createDefaultProps();
-    render(<SearchToolbar {...props} />);
+    try {
+      const user = userEvent.setup();
+      const props = createDefaultProps();
+      render(<SearchToolbar {...props} />);
 
-    const searchInput = screen.getByRole("searchbox", { name: "Search notes" });
-    expect(searchInput).toHaveAttribute("maxLength", "100");
-    expect(screen.getByText("1 note")).toBeInTheDocument();
+      const searchInput = screen.getByRole("searchbox", { name: "Search notes" });
+      expect(searchInput).toHaveAttribute("maxLength", "100");
+      expect(screen.getByText("1 note")).toBeInTheDocument();
 
-    await user.type(searchInput, "t");
-    expect(props.onSearchChange).toHaveBeenCalledWith("t");
+      await user.type(searchInput, "t");
+      expect(props.onSearchChange).toHaveBeenCalledWith("t");
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("shows Clear search button when search is non-empty and clears on click", async () => {
-    const user = userEvent.setup();
-    const props = { ...createDefaultProps(), search: "react", totalCount: 3 };
-    render(<SearchToolbar {...props} />);
+    try {
+      const user = userEvent.setup();
+      const props = { ...createDefaultProps(), search: "react", totalCount: 3 };
+      render(<SearchToolbar {...props} />);
 
-    expect(screen.getByText("3 notes")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(props.onSearchChange).toHaveBeenCalledWith("");
+      expect(screen.getByText("3 notes")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Clear search" }));
+      expect(props.onSearchChange).toHaveBeenCalledWith("");
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("focuses searchbox on Ctrl+K unless a modal is open", () => {
@@ -58,33 +66,37 @@ describe("SearchToolbar", () => {
   });
 
   it("handles sorting controls, mobile drawer trigger, and tag clear chip", async () => {
-    const user = userEvent.setup();
-    const props = {
-      ...createDefaultProps(),
-      isArchived: true,
-      selectedTag: "typescript",
-      totalCount: 0,
-    };
-    render(<SearchToolbar {...props} />);
+    try {
+      const user = userEvent.setup();
+      const props = {
+        ...createDefaultProps(),
+        isArchived: true,
+        selectedTag: "typescript",
+        totalCount: 0,
+      };
+      render(<SearchToolbar {...props} />);
 
-    expect(screen.getByText("Archived Notes")).toBeInTheDocument();
-    await user.selectOptions(
-      screen.getByLabelText("Sort notes by"),
-      "title",
-    );
-    expect(props.onSortByChange).toHaveBeenCalledWith("title");
+      expect(screen.getByText("Archived Notes")).toBeInTheDocument();
+      await user.selectOptions(
+        screen.getByLabelText("Sort notes by"),
+        "title",
+      );
+      expect(props.onSortByChange).toHaveBeenCalledWith("title");
 
-    await user.click(
-      screen.getByRole("button", { name: "Sort direction: descending" }),
-    );
-    expect(props.onToggleOrder).toHaveBeenCalledTimes(1);
+      await user.click(
+        screen.getByRole("button", { name: "Sort direction: descending" }),
+      );
+      expect(props.onToggleOrder).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: "#typescript" }));
-    expect(props.onClearTag).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole("button", { name: "#typescript" }));
+      expect(props.onClearTag).toHaveBeenCalledTimes(1);
 
-    await user.click(
-      screen.getByRole("button", { name: "Open navigation menu" }),
-    );
-    expect(props.onOpenMobileMenu).toHaveBeenCalledTimes(1);
+      await user.click(
+        screen.getByRole("button", { name: "Open navigation menu" }),
+      );
+      expect(props.onOpenMobileMenu).toHaveBeenCalledTimes(1);
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 });

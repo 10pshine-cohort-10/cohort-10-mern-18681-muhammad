@@ -117,163 +117,183 @@ describe("AuthContext", () => {
   });
 
   it("restores authenticated session silently on boot and deduplicates StrictMode runs", async () => {
-    const refreshSpy = jest.spyOn(authService, "refresh").mockResolvedValue({
-      success: true,
-      message: "Refreshed",
-      accessToken: "boot-jwt",
-    });
-    const getMeSpy = jest.spyOn(authService, "getMe").mockResolvedValue({
-      success: true,
-      data: { user: mockUser },
-    });
+    try {
+      const refreshSpy = jest.spyOn(authService, "refresh").mockResolvedValue({
+        success: true,
+        message: "Refreshed",
+        accessToken: "boot-jwt",
+      });
+      const getMeSpy = jest.spyOn(authService, "getMe").mockResolvedValue({
+        success: true,
+        data: { user: mockUser },
+      });
 
-    render(
-      <StrictMode>
-        <AuthProvider>
-          <AuthProbe />
-        </AuthProvider>
-      </StrictMode>,
-    );
+      render(
+        <StrictMode>
+          <AuthProvider>
+            <AuthProbe />
+          </AuthProvider>
+        </StrictMode>,
+      );
 
-    await waitFor(() => {
-      expect(screen.getByTestId("loading")).toHaveTextContent("false");
-    });
+      await waitFor(() => {
+        expect(screen.getByTestId("loading")).toHaveTextContent("false");
+      });
 
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
-    expect(getMeSpy).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
-    expect(screen.getByTestId("email")).toHaveTextContent(mockUser.email);
-    expect(getAccessToken()).toBe("boot-jwt");
+      expect(refreshSpy).toHaveBeenCalledTimes(1);
+      expect(getMeSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
+      expect(screen.getByTestId("email")).toHaveTextContent(mockUser.email);
+      expect(getAccessToken()).toBe("boot-jwt");
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("surfaces retryable sessionError on 503 boot failure and recovers on retrySession", async () => {
-    const user = userEvent.setup();
-    jest
-      .spyOn(authService, "refresh")
-      .mockRejectedValueOnce(createServerError(503))
-      .mockResolvedValueOnce({
+    try {
+      const user = userEvent.setup();
+      jest
+        .spyOn(authService, "refresh")
+        .mockRejectedValueOnce(createServerError(503))
+        .mockResolvedValueOnce({
+          success: true,
+          message: "Recovered",
+          accessToken: "recovered-jwt",
+        });
+      jest.spyOn(authService, "getMe").mockResolvedValueOnce({
         success: true,
-        message: "Recovered",
-        accessToken: "recovered-jwt",
+        data: { user: mockUser },
       });
-    jest.spyOn(authService, "getMe").mockResolvedValueOnce({
-      success: true,
-      data: { user: mockUser },
-    });
 
-    render(
-      <AuthProvider>
-        <AuthProbe />
-      </AuthProvider>,
-    );
+      render(
+        <AuthProvider>
+          <AuthProbe />
+        </AuthProvider>,
+      );
 
-    await waitFor(() => {
-      expect(screen.getByTestId("loading")).toHaveTextContent("false");
-    });
+      await waitFor(() => {
+        expect(screen.getByTestId("loading")).toHaveTextContent("false");
+      });
 
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("false");
-    expect(screen.getByTestId("session-error")).toHaveTextContent(
-      "Unable to reach the server. Please check your connection and retry.",
-    );
+      expect(screen.getByTestId("authenticated")).toHaveTextContent("false");
+      expect(screen.getByTestId("session-error")).toHaveTextContent(
+        "Unable to reach the server. Please check your connection and retry.",
+      );
 
-    await user.click(screen.getByRole("button", { name: "Retry Session" }));
+      await user.click(screen.getByRole("button", { name: "Retry Session" }));
 
-    await waitFor(() => {
-      expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
-    });
-    expect(screen.getByTestId("session-error")).toHaveTextContent("none");
-    expect(screen.getByTestId("email")).toHaveTextContent(mockUser.email);
+      await waitFor(() => {
+        expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
+      });
+      expect(screen.getByTestId("session-error")).toHaveTextContent("none");
+      expect(screen.getByTestId("email")).toHaveTextContent(mockUser.email);
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("prevents a failing stale restoration from clearing a newer login token", async () => {
-    const user = userEvent.setup();
-    let rejectRestore: (err: unknown) => void = () => {};
-    const deferredRestore = new Promise<RefreshResponse>((_resolve, reject) => {
-      rejectRestore = reject;
-    });
+    try {
+      const user = userEvent.setup();
+      let rejectRestore: (err: unknown) => void = () => {};
+      const deferredRestore = new Promise<RefreshResponse>((_resolve, reject) => {
+        rejectRestore = reject;
+      });
 
-    jest.spyOn(authService, "refresh").mockReturnValueOnce(deferredRestore);
-    jest.spyOn(authService, "login").mockImplementationOnce(async () => {
-      bumpAuthGeneration();
-      setAccessToken("fresh-login-jwt");
-      return {
-        success: true,
-        message: "Logged in",
-        user: mockUser,
-        accessToken: "fresh-login-jwt",
-      };
-    });
+      jest.spyOn(authService, "refresh").mockReturnValueOnce(deferredRestore);
+      jest.spyOn(authService, "login").mockImplementationOnce(() => {
+        bumpAuthGeneration();
+        setAccessToken("fresh-login-jwt");
+        return Promise.resolve({
+          success: true,
+          message: "Logged in",
+          user: mockUser,
+          accessToken: "fresh-login-jwt",
+        });
+      });
 
-    render(
-      <AuthProvider>
-        <AuthProbe />
-      </AuthProvider>,
-    );
+      render(
+        <AuthProvider>
+          <AuthProbe />
+        </AuthProvider>,
+      );
 
-    await user.click(screen.getByRole("button", { name: "Trigger Login" }));
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
-    expect(getAccessToken()).toBe("fresh-login-jwt");
+      await user.click(screen.getByRole("button", { name: "Trigger Login" }));
+      expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
+      expect(getAccessToken()).toBe("fresh-login-jwt");
 
-    await act(async () => {
-      rejectRestore(createServerError(503));
-      await Promise.resolve();
-    });
+      await act(async () => {
+        try {
+          rejectRestore(createServerError(503));
+          await Promise.resolve();
+        } catch (error: unknown) {
+          throw error instanceof Error ? error : new Error(String(error), { cause: error });
+        }
+      });
 
-    expect(getAccessToken()).toBe("fresh-login-jwt");
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
-    expect(screen.getByTestId("session-error")).toHaveTextContent("none");
+      expect(getAccessToken()).toBe("fresh-login-jwt");
+      expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
+      expect(screen.getByTestId("session-error")).toHaveTextContent("none");
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("clears client user in finally and surfaces logoutError when logout or logoutAll fails", async () => {
-    const user = userEvent.setup();
-    jest.spyOn(authService, "refresh").mockResolvedValue({
-      success: true,
-      message: "OK",
-      accessToken: "active-jwt",
-    });
-    jest.spyOn(authService, "getMe").mockResolvedValue({
-      success: true,
-      data: { user: mockUser },
-    });
-    jest
-      .spyOn(authService, "logout")
-      .mockRejectedValueOnce(new Error("Logout network fail"));
-    jest
-      .spyOn(authService, "logoutAll")
-      .mockRejectedValueOnce(new Error("LogoutAll network fail"));
-    jest.spyOn(authService, "register").mockResolvedValue({
-      success: true,
-      message: "Registered",
-      user: mockUser,
-      accessToken: "reg-jwt",
-    });
+    try {
+      const user = userEvent.setup();
+      jest.spyOn(authService, "refresh").mockResolvedValue({
+        success: true,
+        message: "OK",
+        accessToken: "active-jwt",
+      });
+      jest.spyOn(authService, "getMe").mockResolvedValue({
+        success: true,
+        data: { user: mockUser },
+      });
+      jest
+        .spyOn(authService, "logout")
+        .mockRejectedValueOnce(new Error("Logout network fail"));
+      jest
+        .spyOn(authService, "logoutAll")
+        .mockRejectedValueOnce(new Error("LogoutAll network fail"));
+      jest.spyOn(authService, "register").mockResolvedValue({
+        success: true,
+        message: "Registered",
+        user: mockUser,
+        accessToken: "reg-jwt",
+      });
 
-    render(
-      <AuthProvider>
-        <AuthProbe />
-      </AuthProvider>,
-    );
+      render(
+        <AuthProvider>
+          <AuthProbe />
+        </AuthProvider>,
+      );
 
-    await waitFor(() => {
+      await waitFor(() => {
+        expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
+      });
+
+      await user.click(screen.getByRole("button", { name: "Trigger Logout" }));
+      expect(screen.getByTestId("authenticated")).toHaveTextContent("false");
+      expect(screen.getByTestId("logout-error")).toHaveTextContent(
+        "Signed out on this device, but server session revocation could not be confirmed.",
+      );
+
+      await user.click(screen.getByRole("button", { name: "Clear Logout Error" }));
+      expect(screen.getByTestId("logout-error")).toHaveTextContent("none");
+
+      await user.click(screen.getByRole("button", { name: "Trigger Register" }));
       expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
-    });
 
-    await user.click(screen.getByRole("button", { name: "Trigger Logout" }));
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("false");
-    expect(screen.getByTestId("logout-error")).toHaveTextContent(
-      "Signed out on this device, but server session revocation could not be confirmed.",
-    );
-
-    await user.click(screen.getByRole("button", { name: "Clear Logout Error" }));
-    expect(screen.getByTestId("logout-error")).toHaveTextContent("none");
-
-    await user.click(screen.getByRole("button", { name: "Trigger Register" }));
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("true");
-
-    await user.click(screen.getByRole("button", { name: "Trigger Logout All" }));
-    expect(screen.getByTestId("authenticated")).toHaveTextContent("false");
-    expect(screen.getByTestId("logout-error")).toHaveTextContent(
-      "Signed out on this device, but revoking all server sessions could not be confirmed.",
-    );
+      await user.click(screen.getByRole("button", { name: "Trigger Logout All" }));
+      expect(screen.getByTestId("authenticated")).toHaveTextContent("false");
+      expect(screen.getByTestId("logout-error")).toHaveTextContent(
+        "Signed out on this device, but revoking all server sessions could not be confirmed.",
+      );
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 });

@@ -82,112 +82,130 @@ const renderAuthPage = (
 
 describe("AuthPage", () => {
   it("switches tabs cleanly, clears logoutError, toggles theme, and reveals password", async () => {
-    const user = userEvent.setup();
-    const clearLogoutError = jest.fn();
-    const toggleTheme = jest.fn();
-    renderAuthPage(
-      "/login",
-      createAuthValue({
-        logoutError: "Signed out locally.",
-        clearLogoutError,
-      }),
-      createThemeValue({ theme: "dark", toggleTheme }),
-    );
+    try {
+      const user = userEvent.setup();
+      const clearLogoutError = jest.fn();
+      const toggleTheme = jest.fn();
+      renderAuthPage(
+        "/login",
+        createAuthValue({
+          logoutError: "Signed out locally.",
+          clearLogoutError,
+        }),
+        createThemeValue({ theme: "dark", toggleTheme }),
+      );
 
-    expect(screen.getByRole("status")).toHaveTextContent("Signed out locally.");
+      expect(screen.getByRole("status")).toHaveTextContent("Signed out locally.");
 
-    await user.click(
-      screen.getByRole("button", { name: "Switch to light theme" }),
-    );
-    expect(toggleTheme).toHaveBeenCalledTimes(1);
+      await user.click(
+        screen.getByRole("button", { name: "Switch to light theme" }),
+      );
+      expect(toggleTheme).toHaveBeenCalledTimes(1);
 
-    const passwordInput = screen.getByLabelText("Password");
-    expect(passwordInput).toHaveAttribute("type", "password");
-    await user.click(screen.getByRole("button", { name: "Show password" }));
-    expect(passwordInput).toHaveAttribute("type", "text");
+      const passwordInput = screen.getByLabelText("Password");
+      expect(passwordInput).toHaveAttribute("type", "password");
+      await user.click(screen.getByRole("button", { name: "Show password" }));
+      expect(passwordInput).toHaveAttribute("type", "text");
 
-    await user.click(screen.getByRole("tab", { name: "Create Account" }));
-    expect(clearLogoutError).toHaveBeenCalled();
-    expect(screen.getByText("Create your workspace")).toBeInTheDocument();
+      await user.click(screen.getByRole("tab", { name: "Create Account" }));
+      expect(clearLogoutError).toHaveBeenCalled();
+      expect(screen.getByText("Create your workspace")).toBeInTheDocument();
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("enforces registration name, strength, and 72-byte password limits before submit", async () => {
-    const user = userEvent.setup();
-    const registerMock = jest.fn().mockResolvedValue(undefined);
-    renderAuthPage("/register", createAuthValue({ register: registerMock }));
+    try {
+      const user = userEvent.setup();
+      const registerMock = jest.fn().mockResolvedValue(undefined);
+      renderAuthPage("/register", createAuthValue({ register: registerMock }));
 
-    const nameInput = screen.getByLabelText("Full Name");
-    const emailInput = screen.getByLabelText("Email Address");
-    const passwordInput = screen.getByLabelText("Password");
-    const form = nameInput.closest("form") as HTMLFormElement;
+      const nameInput = screen.getByLabelText("Full Name");
+      const emailInput = screen.getByLabelText("Email Address");
+      const passwordInput = screen.getByLabelText("Password");
+      const form = nameInput.closest("form") as HTMLFormElement;
 
-    await user.type(nameInput, "Jo");
-    await user.type(emailInput, "usman@example.com");
-    await user.type(passwordInput, "Weak1!");
-    fireEvent.submit(form);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Name must be at least 3 characters long.",
-    );
+      await user.type(nameInput, "Jo");
+      await user.type(emailInput, "usman@example.com");
+      await user.type(passwordInput, "Weak1!");
+      fireEvent.submit(form);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Name must be at least 3 characters long.",
+      );
 
-    await user.clear(nameInput);
-    await user.type(nameInput, "Muhammad Usman");
+      await user.clear(nameInput);
+      await user.type(nameInput, "Muhammad Usman");
 
-    // 25 emojis = 25 characters visually, > 72 UTF-8 bytes
-    fireEvent.change(passwordInput, {
-      target: { value: `Aa1!${"🚀".repeat(20)}` },
-    });
-    fireEvent.submit(form);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Password must be 8-30 chars (max 72 bytes) with uppercase, lowercase, number, and @$!%*?&.",
-    );
-    expect(registerMock).not.toHaveBeenCalled();
-
-    fireEvent.change(passwordInput, { target: { value: "StrongPass9!" } });
-    expect(screen.getByText("Strong")).toBeInTheDocument();
-
-    fireEvent.submit(form);
-    await waitFor(() => {
-      expect(registerMock).toHaveBeenCalledWith({
-        name: "Muhammad Usman",
-        email: "usman@example.com",
-        password: "StrongPass9!",
+      // 26 UTF-16 units (<= 30) and 70 UTF-8 bytes (<= 72) passes validation
+      fireEvent.change(passwordInput, {
+        target: { value: `Aa1!${"界".repeat(22)}` },
       });
-    });
-    expect(await screen.findByText("Dashboard Reached")).toBeInTheDocument();
+      expect(screen.getByText("Strong")).toBeInTheDocument();
+
+      // 27 UTF-16 units (<= 30) and 73 UTF-8 bytes (> 72) fails only the byte limit
+      fireEvent.change(passwordInput, {
+        target: { value: `Aa1!${"界".repeat(23)}` },
+      });
+      fireEvent.submit(form);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Password must be 8-30 chars (max 72 bytes) with uppercase, lowercase, number, and @$!%*?&.",
+      );
+      expect(registerMock).not.toHaveBeenCalled();
+
+      fireEvent.change(passwordInput, { target: { value: "StrongPass9!" } });
+      expect(screen.getByText("Strong")).toBeInTheDocument();
+
+      fireEvent.submit(form);
+      await waitFor(() => {
+        expect(registerMock).toHaveBeenCalledWith({
+          name: "Muhammad Usman",
+          email: "usman@example.com",
+          password: "StrongPass9!",
+        });
+      });
+      expect(await screen.findByText("Dashboard Reached")).toBeInTheDocument();
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("surfaces server 401/400 messages and offline errors during login", async () => {
-    const user = userEvent.setup();
-    const loginMock = jest
-      .fn()
-      .mockRejectedValueOnce(
-        createAxiosAuthError(401, {
-          success: false,
-          statusCode: 401,
-          message: "Invalid credentials",
-        }),
-      )
-      .mockRejectedValueOnce(createAxiosAuthError(undefined))
-      .mockResolvedValueOnce(undefined);
+    try {
+      const user = userEvent.setup();
+      const loginMock = jest
+        .fn()
+        .mockRejectedValueOnce(
+          createAxiosAuthError(401, {
+            success: false,
+            statusCode: 401,
+            message: "Invalid credentials",
+          }),
+        )
+        .mockRejectedValueOnce(createAxiosAuthError(undefined))
+        .mockResolvedValueOnce(undefined);
 
-    renderAuthPage("/login", createAuthValue({ login: loginMock }));
+      renderAuthPage("/login", createAuthValue({ login: loginMock }));
 
-    await user.type(screen.getByLabelText("Email Address"), "usman@example.com");
-    await user.type(screen.getByLabelText("Password"), "WrongPass1!");
-    await user.click(screen.getByRole("button", { name: "Sign In" }));
+      await user.type(screen.getByLabelText("Email Address"), "usman@example.com");
+      await user.type(screen.getByLabelText("Password"), "WrongPass1!");
+      await user.click(screen.getByRole("button", { name: "Sign In" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Invalid credentials",
-    );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Invalid credentials",
+      );
 
-    await user.click(screen.getByRole("button", { name: "Sign In" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Unable to reach the server. Please make sure the backend is running.",
-    );
+      await user.click(screen.getByRole("button", { name: "Sign In" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Unable to reach the server. Please make sure the backend is running.",
+      );
 
-    await user.click(screen.getByRole("button", { name: "Sign In" }));
-    await waitFor(() => {
-      expect(screen.getByText("Dashboard Reached")).toBeInTheDocument();
-    });
+      await user.click(screen.getByRole("button", { name: "Sign In" }));
+      await waitFor(() => {
+        expect(screen.getByText("Dashboard Reached")).toBeInTheDocument();
+      });
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 });

@@ -78,178 +78,201 @@ describe("DashboardPage", () => {
   });
 
   it("renders pinned and regular sections, debounces search, and filters by tag", async () => {
-    jest.useFakeTimers();
-    const getNotesSpy = jest.spyOn(noteService, "getNotes").mockResolvedValue({
-      notes: [pinnedNote, regularNote],
-      pagination: singlePageMeta,
-    });
-
-    renderDashboard();
-
-    await waitFor(() => {
-      expect(screen.getByText("Pinned Sprint Plan")).toBeInTheDocument();
-    });
-    expect(screen.getByText("Pinned (1)")).toBeInTheDocument();
-    expect(screen.getByText("All Notes (1)")).toBeInTheDocument();
-    expect(screen.getByText("Daily Checklist")).toBeInTheDocument();
-
-    const searchBox = screen.getByRole("searchbox", { name: "Search notes" });
-    fireEvent.change(searchBox, { target: { value: "arch" } });
-
-    await act(async () => {
-      jest.advanceTimersByTime(300);
-      await Promise.resolve();
-    });
-
-    expect(getNotesSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: "arch", page: 1 }),
-      expect.any(AbortSignal),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "#react" }));
-    await waitFor(() => {
-      expect(getNotesSpy).toHaveBeenLastCalledWith(
-        expect.objectContaining({ tag: "react", page: 1 }),
-        expect.any(AbortSignal),
-      );
-    });
-  });
-
-  it("supports creating notes, toggling pin/archive, and handling API retry banners", async () => {
-    const user = userEvent.setup();
-    const config = {} as InternalAxiosRequestConfig;
-    const serverErr = new AxiosError<ApiErrorPayload>(
-      "Server down",
-      "ERR_BAD_RESPONSE",
-      config,
-      undefined,
-      {
-        data: { success: false, statusCode: 500, message: "Database timeout" },
-        status: 500,
-        statusText: "Error",
-        headers: {},
-        config,
-      },
-    );
-
-    const getNotesSpy = jest
-      .spyOn(noteService, "getNotes")
-      .mockRejectedValueOnce(serverErr)
-      .mockResolvedValue({
+    try {
+      jest.useFakeTimers();
+      const getNotesSpy = jest.spyOn(noteService, "getNotes").mockResolvedValue({
         notes: [pinnedNote, regularNote],
         pagination: singlePageMeta,
       });
 
-    const createSpy = jest.spyOn(noteService, "createNote").mockResolvedValue({
-      note: {
-        ...regularNote,
-        _id: "note-created",
-        title: "Fresh Note",
-        content: "<p>Created body</p>",
-      },
-    });
-    const updateSpy = jest.spyOn(noteService, "updateNote").mockResolvedValue({
-      note: { ...regularNote, isPinned: true },
-    });
+      renderDashboard();
 
-    renderDashboard();
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Database timeout",
-    );
-    await user.click(screen.getByRole("button", { name: "Retry" }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Daily Checklist")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "New Note" }));
-    await user.type(screen.getByLabelText("Note Title"), "Fresh Note");
-    const editorBox = screen.getByRole("textbox", { name: "Note Content" });
-    editorBox.innerHTML = "<p>Created body</p>";
-    fireEvent.input(editorBox);
-
-    await user.click(screen.getByRole("button", { name: "Create Note" }));
-    await waitFor(() => {
-      expect(createSpy).toHaveBeenCalledWith({
-        title: "Fresh Note",
-        content: "<p>Created body</p>",
-        tags: [],
-        isPinned: false,
+      await waitFor(() => {
+        expect(screen.getByText("Pinned Sprint Plan")).toBeInTheDocument();
       });
-    });
+      expect(screen.getByText("Pinned (1)")).toBeInTheDocument();
+      expect(screen.getByText("All Notes (1)")).toBeInTheDocument();
+      expect(screen.getByText("Daily Checklist")).toBeInTheDocument();
 
-    const pinButtons = screen.getAllByRole("button", { name: "Pin note" });
-    await user.click(pinButtons[0]);
-    expect(updateSpy).toHaveBeenCalledWith("note-regular", { isPinned: true });
-    expect(getNotesSpy).toHaveBeenCalled();
+      const searchBox = screen.getByRole("searchbox", { name: "Search notes" });
+      fireEvent.change(searchBox, { target: { value: "arch" } });
+
+      await act(async () => {
+        try {
+          jest.advanceTimersByTime(300);
+          await Promise.resolve();
+        } catch (error: unknown) {
+          throw error instanceof Error ? error : new Error(String(error), { cause: error });
+        }
+      });
+
+      expect(getNotesSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "arch", page: 1 }),
+        expect.any(AbortSignal),
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "#react" }));
+      await waitFor(() => {
+        expect(getNotesSpy).toHaveBeenLastCalledWith(
+          expect.objectContaining({ tag: "react", page: 1 }),
+          expect.any(AbortSignal),
+        );
+      });
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
+  });
+
+  it("supports creating notes, toggling pin/archive, and handling API retry banners", async () => {
+    try {
+      const user = userEvent.setup();
+      const config = {} as InternalAxiosRequestConfig;
+      const serverErr = new AxiosError<ApiErrorPayload>(
+        "Server down",
+        "ERR_BAD_RESPONSE",
+        config,
+        undefined,
+        {
+          data: { success: false, statusCode: 500, message: "Database timeout" },
+          status: 500,
+          statusText: "Error",
+          headers: {},
+          config,
+        },
+      );
+
+      const getNotesSpy = jest
+        .spyOn(noteService, "getNotes")
+        .mockRejectedValueOnce(serverErr)
+        .mockResolvedValue({
+          notes: [pinnedNote, regularNote],
+          pagination: singlePageMeta,
+        });
+
+      const createSpy = jest.spyOn(noteService, "createNote").mockResolvedValue({
+        note: {
+          ...regularNote,
+          _id: "note-created",
+          title: "Fresh Note",
+          content: "<p>Created body</p>",
+        },
+      });
+      const updateSpy = jest.spyOn(noteService, "updateNote").mockResolvedValue({
+        note: { ...regularNote, isPinned: true },
+      });
+
+      renderDashboard();
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Database timeout",
+      );
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+
+      await waitFor(() => {
+        expect(screen.getByText("Daily Checklist")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "New Note" }));
+      await user.type(screen.getByLabelText("Note Title"), "Fresh Note");
+      const editorBox = screen.getByRole("textbox", { name: "Note Content" });
+      editorBox.innerHTML = "<p>Created body</p>";
+      fireEvent.input(editorBox);
+
+      await user.click(screen.getByRole("button", { name: "Create Note" }));
+      await waitFor(() => {
+        expect(createSpy).toHaveBeenCalledWith({
+          title: "Fresh Note",
+          content: "<p>Created body</p>",
+          tags: [],
+          isPinned: false,
+        });
+      });
+
+      await waitFor(() => {
+        expect(getNotesSpy).toHaveBeenCalledTimes(3);
+      });
+
+      const callsBeforePin = getNotesSpy.mock.calls.length;
+      const pinButtons = screen.getAllByRole("button", { name: "Pin note" });
+      await user.click(pinButtons[0]);
+      expect(updateSpy).toHaveBeenCalledWith("note-regular", { isPinned: true });
+      await waitFor(() => {
+        expect(getNotesSpy).toHaveBeenCalledTimes(callsBeforePin + 1);
+      });
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("opens focus-trapped Delete modal, deletes note, and clamps page when totalPages shrinks", async () => {
-    const user = userEvent.setup();
-    const pageOneMeta: PaginationMeta = {
-      totalCount: 13,
-      totalPages: 2,
-      currentPage: 1,
-      limit: 12,
-      hasNextPage: true,
-      hasPrevPage: false,
-    };
-    const pageTwoMeta: PaginationMeta = {
-      totalCount: 13,
-      totalPages: 2,
-      currentPage: 2,
-      limit: 12,
-      hasNextPage: false,
-      hasPrevPage: true,
-    };
+    try {
+      const user = userEvent.setup();
+      const pageOneMeta: PaginationMeta = {
+        totalCount: 13,
+        totalPages: 2,
+        currentPage: 1,
+        limit: 12,
+        hasNextPage: true,
+        hasPrevPage: false,
+      };
+      const pageTwoMeta: PaginationMeta = {
+        totalCount: 13,
+        totalPages: 2,
+        currentPage: 2,
+        limit: 12,
+        hasNextPage: false,
+        hasPrevPage: true,
+      };
 
-    const getNotesSpy = jest
-      .spyOn(noteService, "getNotes")
-      .mockResolvedValueOnce({ notes: [pinnedNote], pagination: pageOneMeta })
-      .mockResolvedValueOnce({ notes: [regularNote], pagination: pageTwoMeta })
-      .mockResolvedValueOnce({ notes: [], pagination: { ...singlePageMeta, totalCount: 1, totalPages: 1 } })
-      .mockResolvedValue({ notes: [pinnedNote], pagination: { ...singlePageMeta, totalCount: 1, totalPages: 1 } });
+      const getNotesSpy = jest
+        .spyOn(noteService, "getNotes")
+        .mockResolvedValueOnce({ notes: [pinnedNote], pagination: pageOneMeta })
+        .mockResolvedValueOnce({ notes: [regularNote], pagination: pageTwoMeta })
+        .mockResolvedValueOnce({ notes: [], pagination: { ...singlePageMeta, totalCount: 1, totalPages: 1 } })
+        .mockResolvedValue({ notes: [pinnedNote], pagination: { ...singlePageMeta, totalCount: 1, totalPages: 1 } });
 
-    const deleteSpy = jest
-      .spyOn(noteService, "deleteNote")
-      .mockResolvedValue({ success: true, message: "Deleted" });
+      const deleteSpy = jest
+        .spyOn(noteService, "deleteNote")
+        .mockResolvedValue({ success: true, message: "Deleted" });
 
-    renderDashboard();
+      renderDashboard();
 
-    await waitFor(() => {
-      expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
-    });
+      await waitFor(() => {
+        expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
+      });
 
-    await user.click(screen.getByRole("button", { name: "Next" }));
-    await waitFor(() => {
-      expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
-    });
+      await user.click(screen.getByRole("button", { name: "Next" }));
+      await waitFor(() => {
+        expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+      });
 
-    await user.click(screen.getByRole("button", { name: "Delete note" }));
-    const cancelBtn = screen.getByRole("button", { name: "Cancel" });
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(document.activeElement).toBe(cancelBtn);
+      await user.click(screen.getByRole("button", { name: "Delete note" }));
+      const cancelBtn = screen.getByRole("button", { name: "Cancel" });
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(document.activeElement).toBe(cancelBtn);
 
-    await user.tab();
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Delete Note" }),
-    );
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Delete note" }));
-    await user.click(screen.getByRole("button", { name: "Delete Note" }));
-
-    await waitFor(() => {
-      expect(deleteSpy).toHaveBeenCalledWith("note-regular");
-    });
-
-    await waitFor(() => {
-      expect(getNotesSpy).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 1 }),
-        expect.any(AbortSignal),
+      await user.tab();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Delete Note" }),
       );
-    });
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Delete note" }));
+      await user.click(screen.getByRole("button", { name: "Delete Note" }));
+
+      await waitFor(() => {
+        expect(deleteSpy).toHaveBeenCalledWith("note-regular");
+      });
+
+      await waitFor(() => {
+        expect(getNotesSpy).toHaveBeenLastCalledWith(
+          expect.objectContaining({ page: 1 }),
+          expect.any(AbortSignal),
+        );
+      });
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 });

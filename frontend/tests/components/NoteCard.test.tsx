@@ -55,36 +55,40 @@ describe("NoteCard", () => {
   });
 
   it("invokes card selection and action handlers without propagating button clicks", async () => {
-    const user = userEvent.setup();
-    const onSelect = jest.fn();
-    const onTogglePin = jest.fn();
-    const onToggleArchive = jest.fn();
-    const onDelete = jest.fn();
+    try {
+      const user = userEvent.setup();
+      const onSelect = jest.fn();
+      const onTogglePin = jest.fn();
+      const onToggleArchive = jest.fn();
+      const onDelete = jest.fn();
 
-    render(
-      <NoteCard
-        note={baseNote}
-        isSelected
-        isBusy={false}
-        onSelect={onSelect}
-        onTogglePin={onTogglePin}
-        onToggleArchive={onToggleArchive}
-        onDelete={onDelete}
-      />,
-    );
+      render(
+        <NoteCard
+          note={baseNote}
+          isSelected
+          isBusy={false}
+          onSelect={onSelect}
+          onTogglePin={onTogglePin}
+          onToggleArchive={onToggleArchive}
+          onDelete={onDelete}
+        />,
+      );
 
-    await user.click(screen.getByRole("button", { name: "Pin note" }));
-    expect(onTogglePin).toHaveBeenCalledWith(baseNote);
-    expect(onSelect).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Pin note" }));
+      expect(onTogglePin).toHaveBeenCalledWith(baseNote);
+      expect(onSelect).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Archive note" }));
-    expect(onToggleArchive).toHaveBeenCalledWith(baseNote);
+      await user.click(screen.getByRole("button", { name: "Archive note" }));
+      expect(onToggleArchive).toHaveBeenCalledWith(baseNote);
 
-    await user.click(screen.getByRole("button", { name: "Delete note" }));
-    expect(onDelete).toHaveBeenCalledWith(baseNote);
+      await user.click(screen.getByRole("button", { name: "Delete note" }));
+      expect(onDelete).toHaveBeenCalledWith(baseNote);
 
-    await user.click(screen.getByText("Architecture Specs"));
-    expect(onSelect).toHaveBeenCalledWith(baseNote);
+      await user.click(screen.getByText("Architecture Specs"));
+      expect(onSelect).toHaveBeenCalledWith(baseNote);
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("disables mutation buttons while note is busy", () => {

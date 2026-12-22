@@ -57,21 +57,25 @@ describe("RouteGuards", () => {
   });
 
   it("shows Connection Interrupted and retries session on error", async () => {
-    const user = userEvent.setup();
-    const retrySession = jest.fn().mockResolvedValue(undefined);
-    renderRoutes(
-      ["/dashboard"],
-      createAuthValue({
-        sessionError: "Unable to reach the server.",
-        retrySession,
-      }),
-    );
+    try {
+      const user = userEvent.setup();
+      const retrySession = jest.fn().mockResolvedValue(undefined);
+      renderRoutes(
+        ["/dashboard"],
+        createAuthValue({
+          sessionError: "Unable to reach the server.",
+          retrySession,
+        }),
+      );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Connection Interrupted",
-    );
-    await user.click(screen.getByRole("button", { name: "Retry Connection" }));
-    expect(retrySession).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Connection Interrupted",
+      );
+      await user.click(screen.getByRole("button", { name: "Retry Connection" }));
+      expect(retrySession).toHaveBeenCalledTimes(1);
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error));
+    }
   });
 
   it("redirects unauthenticated users from /dashboard to /login", (): void => {

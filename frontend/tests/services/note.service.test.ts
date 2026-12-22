@@ -25,127 +25,139 @@ describe("noteService", () => {
   });
 
   it("sends default pagination params and omits empty search/tag values on getNotes", async () => {
-    const payload: PaginatedNotesResponse = {
-      success: true,
-      message: "Notes fetched successfully",
-      data: {
-        notes: [sampleNote],
-        pagination: {
-          totalCount: 1,
-          totalPages: 1,
-          currentPage: 1,
-          limit: 12,
-          hasNextPage: false,
-          hasPrevPage: false,
+    try {
+      const payload: PaginatedNotesResponse = {
+        success: true,
+        message: "Notes fetched successfully",
+        data: {
+          notes: [sampleNote],
+          pagination: {
+            totalCount: 1,
+            totalPages: 1,
+            currentPage: 1,
+            limit: 12,
+            hasNextPage: false,
+            hasPrevPage: false,
+          },
         },
-      },
-    };
+      };
 
-    const getSpy = jest.spyOn(api, "get").mockResolvedValueOnce({ data: payload });
-    const controller = new AbortController();
+      const getSpy = jest.spyOn(api, "get").mockResolvedValueOnce({ data: payload });
+      const controller = new AbortController();
 
-    const result = await noteService.getNotes(
-      { search: "   ", tag: "", isPinned: false },
-      controller.signal,
-    );
+      const result = await noteService.getNotes(
+        { search: "   ", tag: "", isPinned: false },
+        controller.signal,
+      );
 
-    expect(getSpy).toHaveBeenCalledWith("/notes", {
-      params: {
-        page: 1,
-        limit: 12,
-        isArchived: false,
-        sortBy: "updatedAt",
-        orderBy: "desc",
-        isPinned: false,
-      },
-      signal: controller.signal,
-    });
-    expect(result.notes).toEqual([sampleNote]);
+      expect(getSpy).toHaveBeenCalledWith("/notes", {
+        params: {
+          page: 1,
+          limit: 12,
+          isArchived: false,
+          sortBy: "updatedAt",
+          orderBy: "desc",
+          isPinned: false,
+        },
+        signal: controller.signal,
+      });
+      expect(result.notes).toEqual([sampleNote]);
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("forwards trimmed search, tag, sorting options, and page params on getNotes", async () => {
-    const payload: PaginatedNotesResponse = {
-      success: true,
-      message: "Notes fetched successfully",
-      data: {
-        notes: [],
-        pagination: {
-          totalCount: 0,
-          totalPages: 0,
-          currentPage: 2,
-          limit: 20,
-          hasNextPage: false,
-          hasPrevPage: true,
+    try {
+      const payload: PaginatedNotesResponse = {
+        success: true,
+        message: "Notes fetched successfully",
+        data: {
+          notes: [],
+          pagination: {
+            totalCount: 0,
+            totalPages: 0,
+            currentPage: 2,
+            limit: 20,
+            hasNextPage: false,
+            hasPrevPage: true,
+          },
         },
-      },
-    };
+      };
 
-    const getSpy = jest.spyOn(api, "get").mockResolvedValueOnce({ data: payload });
+      const getSpy = jest.spyOn(api, "get").mockResolvedValueOnce({ data: payload });
 
-    await noteService.getNotes({
-      page: 2,
-      limit: 20,
-      search: "  c++  ",
-      tag: " work ",
-      isArchived: true,
-      sortBy: "title",
-      orderBy: "asc",
-    });
-
-    expect(getSpy).toHaveBeenCalledWith("/notes", {
-      params: {
+      await noteService.getNotes({
         page: 2,
         limit: 20,
+        search: "  c++  ",
+        tag: " work ",
         isArchived: true,
         sortBy: "title",
         orderBy: "asc",
-        search: "c++",
-        tag: "work",
-      },
-      signal: undefined,
-    });
+      });
+
+      expect(getSpy).toHaveBeenCalledWith("/notes", {
+        params: {
+          page: 2,
+          limit: 20,
+          isArchived: true,
+          sortBy: "title",
+          orderBy: "asc",
+          search: "c++",
+          tag: "work",
+        },
+        signal: undefined,
+      });
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("fetches, creates, updates, and deletes individual notes cleanly", async () => {
-    const singleResponse: SingleNoteResponse = {
-      success: true,
-      message: "OK",
-      data: { note: sampleNote },
-    };
-    const deleteResponse: DeleteNoteResponse = {
-      success: true,
-      message: "Note deleted successfully",
-    };
+    try {
+      const singleResponse: SingleNoteResponse = {
+        success: true,
+        message: "OK",
+        data: { note: sampleNote },
+      };
+      const deleteResponse: DeleteNoteResponse = {
+        success: true,
+        message: "Note deleted successfully",
+      };
 
-    const getSpy = jest.spyOn(api, "get").mockResolvedValueOnce({ data: singleResponse });
-    const postSpy = jest.spyOn(api, "post").mockResolvedValueOnce({ data: singleResponse });
-    const patchSpy = jest.spyOn(api, "patch").mockResolvedValueOnce({ data: singleResponse });
-    const deleteSpy = jest.spyOn(api, "delete").mockResolvedValueOnce({ data: deleteResponse });
+      const getSpy = jest.spyOn(api, "get").mockResolvedValueOnce({ data: singleResponse });
+      const postSpy = jest.spyOn(api, "post").mockResolvedValueOnce({ data: singleResponse });
+      const patchSpy = jest.spyOn(api, "patch").mockResolvedValueOnce({ data: singleResponse });
+      const deleteSpy = jest.spyOn(api, "delete").mockResolvedValueOnce({ data: deleteResponse });
 
-    const fetched = await noteService.getNoteById("note-1");
-    expect(getSpy).toHaveBeenCalledWith("/notes/note-1");
-    expect(fetched.note._id).toBe("note-1");
+      const fetched = await noteService.getNoteById("note-1");
+      expect(getSpy).toHaveBeenCalledWith("/notes/note-1");
+      expect(fetched.note._id).toBe("note-1");
 
-    const created = await noteService.createNote({
-      title: "Sprint Checklist",
-      content: "<p>Write frontend unit tests</p>",
-      tags: ["testing"],
-      isPinned: true,
-    });
-    expect(postSpy).toHaveBeenCalledWith("/notes", {
-      title: "Sprint Checklist",
-      content: "<p>Write frontend unit tests</p>",
-      tags: ["testing"],
-      isPinned: true,
-    });
-    expect(created.note.title).toBe("Sprint Checklist");
+      const created = await noteService.createNote({
+        title: "Sprint Checklist",
+        content: "<p>Write frontend unit tests</p>",
+        tags: ["testing"],
+        isPinned: true,
+      });
+      expect(postSpy).toHaveBeenCalledWith("/notes", {
+        title: "Sprint Checklist",
+        content: "<p>Write frontend unit tests</p>",
+        tags: ["testing"],
+        isPinned: true,
+      });
+      expect(created.note.title).toBe("Sprint Checklist");
 
-    const updated = await noteService.updateNote("note-1", { isArchived: true });
-    expect(patchSpy).toHaveBeenCalledWith("/notes/note-1", { isArchived: true });
-    expect(updated.note._id).toBe("note-1");
+      const updated = await noteService.updateNote("note-1", { isArchived: true });
+      expect(patchSpy).toHaveBeenCalledWith("/notes/note-1", { isArchived: true });
+      expect(updated.note._id).toBe("note-1");
 
-    const deleted = await noteService.deleteNote("note-1");
-    expect(deleteSpy).toHaveBeenCalledWith("/notes/note-1");
-    expect(deleted.success).toBe(true);
+      const deleted = await noteService.deleteNote("note-1");
+      expect(deleteSpy).toHaveBeenCalledWith("/notes/note-1");
+      expect(deleted.success).toBe(true);
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 });

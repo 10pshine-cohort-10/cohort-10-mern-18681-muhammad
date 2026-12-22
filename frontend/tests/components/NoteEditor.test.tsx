@@ -29,169 +29,195 @@ const selectTextNode = (node: Node, start = 0, end = 0): void => {
 
 describe("NoteEditor", () => {
   it("validates required title and non-empty sanitized content before saving", async () => {
-    const user = userEvent.setup();
-    const onSave = jest.fn().mockResolvedValue(undefined);
+    try {
+      const user = userEvent.setup();
+      const onSave = jest.fn().mockResolvedValue(undefined);
 
-    render(
-      <NoteEditor note={null} isSaving={false} onSave={onSave} onClose={jest.fn()} />,
-    );
+      render(
+        <NoteEditor note={null} isSaving={false} onSave={onSave} onClose={jest.fn()} />,
+      );
 
-    const titleInput = screen.getByLabelText("Note Title");
-    await user.type(titleInput, "   ");
-    fireEvent.submit(titleInput.closest("form") as HTMLFormElement);
-    expect(screen.getByRole("alert")).toHaveTextContent("Title is required.");
+      const titleInput = screen.getByLabelText("Note Title");
+      await user.type(titleInput, "   ");
+      fireEvent.submit(titleInput.closest("form") as HTMLFormElement);
+      expect(screen.getByRole("alert")).toHaveTextContent("Title is required.");
 
-    await user.clear(titleInput);
-    await user.type(titleInput, "Valid Title");
-    fireEvent.submit(titleInput.closest("form") as HTMLFormElement);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Note content is required.",
-    );
-    expect(onSave).not.toHaveBeenCalled();
+      await user.clear(titleInput);
+      await user.type(titleInput, "Valid Title");
+      fireEvent.submit(titleInput.closest("form") as HTMLFormElement);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Note content is required.",
+      );
+      expect(onSave).not.toHaveBeenCalled();
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("toggles H2 deterministically on only the active paragraph and keeps nested list items intact", async () => {
-    const user = userEvent.setup();
-    render(
-      <NoteEditor
-        note={{
-          ...sampleNote,
-          content: "<p>Intro line</p><ul><li>Direct item<ul><li>Nested item</li></ul></li><li>Keep me</li></ul>",
-        }}
-        isSaving={false}
-        onSave={jest.fn().mockResolvedValue(undefined)}
-        onClose={jest.fn()}
-      />,
-    );
+    try {
+      const user = userEvent.setup();
+      render(
+        <NoteEditor
+          note={{
+            ...sampleNote,
+            content: "<p>Intro line</p><ul><li>Direct item<ul><li>Nested item</li></ul></li><li>Keep me</li></ul>",
+          }}
+          isSaving={false}
+          onSave={jest.fn().mockResolvedValue(undefined)}
+          onClose={jest.fn()}
+        />,
+      );
 
-    const editor = screen.getByRole("textbox", { name: "Note Content" });
-    const introParagraph = editor.querySelector("p");
-    expect(introParagraph?.firstChild).not.toBeNull();
-    selectTextNode(introParagraph!.firstChild!, 0, 5);
+      const editor = screen.getByRole("textbox", { name: "Note Content" });
+      const introParagraph = editor.querySelector("p");
+      expect(introParagraph?.firstChild).not.toBeNull();
+      selectTextNode(introParagraph!.firstChild!, 0, 5);
 
-    const h2Button = screen.getByRole("button", { name: "H2" });
-    await user.click(h2Button);
-    expect(editor.querySelector("h2")).toHaveTextContent("Intro line");
+      const h2Button = screen.getByRole("button", { name: "H2" });
+      await user.click(h2Button);
+      expect(editor.querySelector("h2")).toHaveTextContent("Intro line");
 
-    await user.click(h2Button);
-    expect(editor.querySelector("h2")).toBeNull();
-    expect(editor.querySelector("p")).toHaveTextContent("Intro line");
+      await user.click(h2Button);
+      expect(editor.querySelector("h2")).toBeNull();
+      expect(editor.querySelector("p")).toHaveTextContent("Intro line");
 
-    const directLiText = editor.querySelector("ul > li")?.firstChild;
-    expect(directLiText).not.toBeNull();
-    selectTextNode(directLiText!, 0, 6);
-    await user.click(h2Button);
+      const directLiText = editor.querySelector("ul > li")?.firstChild;
+      expect(directLiText).not.toBeNull();
+      selectTextNode(directLiText!, 0, 6);
+      await user.click(h2Button);
 
-    expect(editor.querySelector("h2")).toHaveTextContent("Direct item");
-    expect(editor.innerHTML).toContain("Nested item");
-    expect(editor.innerHTML).toContain("Keep me");
+      expect(editor.querySelector("h2")).toHaveTextContent("Direct item");
+      const allListItems = Array.from(editor.querySelectorAll("ul li"));
+      expect(
+        allListItems.some((item) => item.textContent?.includes("Nested item")),
+      ).toBe(true);
+      const topListItems = Array.from(editor.querySelectorAll("ul > li"));
+      expect(
+        topListItems.some((item) => item.textContent?.includes("Keep me")),
+      ).toBe(true);
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("validates http/https URLs in the inline Link bar and inserts anchor links cleanly", async () => {
-    const user = userEvent.setup();
-    render(
-      <NoteEditor
-        note={sampleNote}
-        isSaving={false}
-        onSave={jest.fn().mockResolvedValue(undefined)}
-        onClose={jest.fn()}
-      />,
-    );
+    try {
+      const user = userEvent.setup();
+      render(
+        <NoteEditor
+          note={sampleNote}
+          isSaving={false}
+          onSave={jest.fn().mockResolvedValue(undefined)}
+          onClose={jest.fn()}
+        />,
+      );
 
-    const editor = screen.getByRole("textbox", { name: "Note Content" });
-    const firstText = editor.querySelector("p")?.firstChild;
-    selectTextNode(firstText!, 5, 5);
+      const editor = screen.getByRole("textbox", { name: "Note Content" });
+      const firstText = editor.querySelector("p")?.firstChild;
+      selectTextNode(firstText!, 5, 5);
 
-    await user.click(screen.getByRole("button", { name: "Link" }));
-    const urlInput = screen.getByLabelText("Link URL");
-    await user.clear(urlInput);
-    await user.type(urlInput, "javascript:alert(1)");
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Links must start with http:// or https://",
-    );
+      await user.click(screen.getByRole("button", { name: "Link" }));
+      const urlInput = screen.getByLabelText("Link URL");
+      await user.clear(urlInput);
+      await user.type(urlInput, "javascript:alert(1)");
+      await user.click(screen.getByRole("button", { name: "Apply" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Links must start with http:// or https://",
+      );
 
-    await user.clear(urlInput);
-    await user.type(urlInput, "https://flownote.dev");
-    await user.click(screen.getByRole("button", { name: "Apply" }));
-    expect(editor.querySelector('a[href="https://flownote.dev"]')).toBeInTheDocument();
+      await user.clear(urlInput);
+      await user.type(urlInput, "https://flownote.dev");
+      await user.click(screen.getByRole("button", { name: "Apply" }));
+
+      const insertedLink = screen.getByRole("link", {
+        name: "https://flownote.dev",
+      });
+      expect(insertedLink).toHaveAttribute("href", "https://flownote.dev");
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 
   it("enforces tag limits, reconciles external pin changes, sanitizes XSS, and handles save errors", async () => {
-    const user = userEvent.setup();
-    const onSave = jest
-      .fn()
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error("Save failed"));
+    try {
+      const user = userEvent.setup();
+      const onSave = jest
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error("Save failed"));
 
-    const { rerender } = render(
-      <NoteEditor
-        note={{ ...sampleNote, tags: ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"] }}
-        isSaving={false}
-        onSave={onSave}
-        onClose={jest.fn()}
-      />,
-    );
+      const { rerender } = render(
+        <NoteEditor
+          note={{ ...sampleNote, tags: ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"] }}
+          isSaving={false}
+          onSave={onSave}
+          onClose={jest.fn()}
+        />,
+      );
 
-    rerender(
-      <NoteEditor
-        note={{
-          ...sampleNote,
-          tags: ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"],
-          isPinned: true,
-        }}
-        isSaving={false}
-        onSave={onSave}
-        onClose={jest.fn()}
-      />,
-    );
+      rerender(
+        <NoteEditor
+          note={{
+            ...sampleNote,
+            tags: ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"],
+            isPinned: true,
+          }}
+          isSaving={false}
+          onSave={onSave}
+          onClose={jest.fn()}
+        />,
+      );
 
-    expect(screen.getByRole("button", { name: "Pinned" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+      expect(screen.getByRole("button", { name: "Pinned" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
 
-    const tagInput = screen.getByLabelText(/Tags/i);
-    await user.type(tagInput, `${"x".repeat(31)}{Enter}`);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Each tag cannot exceed 30 characters.",
-    );
+      const tagInput = screen.getByLabelText(/Tags/i);
+      await user.type(tagInput, `${"x".repeat(31)}{Enter}`);
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Each tag cannot exceed 30 characters.",
+      );
 
-    await user.clear(tagInput);
-    await user.type(tagInput, "T10{Enter}");
-    expect(screen.getByText("#t10")).toBeInTheDocument();
+      await user.clear(tagInput);
+      await user.type(tagInput, "T10{Enter}");
+      expect(screen.getByText("#t10")).toBeInTheDocument();
 
-    await user.type(tagInput, "t11{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "A note can have at most 10 tags.",
-    );
+      await user.type(tagInput, "t11{Enter}");
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "A note can have at most 10 tags.",
+      );
 
-    const editor = screen.getByRole("textbox", { name: "Note Content" });
-    editor.innerHTML = "<p>Clean body</p><script>bad()</script>";
-    fireEvent.input(editor);
+      const editor = screen.getByRole("textbox", { name: "Note Content" });
+      editor.innerHTML = "<p>Clean body</p><script>bad()</script>";
+      fireEvent.input(editor);
 
-    await user.click(screen.getByRole("button", { name: "Save Changes" }));
+      await user.click(screen.getByRole("button", { name: "Save Changes" }));
 
-    await waitFor(() => {
-      expect(onSave).toHaveBeenCalledWith(
-        {
-          title: "Initial Heading",
-          content: "<p>Clean body</p>",
-          tags: ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"],
-        },
+      await waitFor(() => {
+        expect(onSave).toHaveBeenCalledWith(
+          {
+            title: "Initial Heading",
+            content: "<p>Clean body</p>",
+            tags: ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"],
+          },
+          "note-1",
+        );
+      });
+      expect(screen.getByText("Saved")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Pinned" }));
+      await user.click(screen.getByRole("button", { name: "Save Changes" }));
+      await waitFor(() => {
+        expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
+      });
+      expect(onSave).toHaveBeenLastCalledWith(
+        expect.objectContaining({ isPinned: false }),
         "note-1",
       );
-    });
-    expect(screen.getByText("Saved")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Pinned" }));
-    await user.click(screen.getByRole("button", { name: "Save Changes" }));
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("Save failed");
-    });
-    expect(onSave).toHaveBeenLastCalledWith(
-      expect.objectContaining({ isPinned: false }),
-      "note-1",
-    );
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
   });
 });
