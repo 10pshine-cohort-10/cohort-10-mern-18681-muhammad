@@ -10,6 +10,8 @@
     "coverage:all": "npm --prefix backend run test:coverage && npm --prefix frontend run test:coverage",
     "sonar:up": "docker compose -f docker-compose.sonar.yml up -d",
     "sonar:down": "docker compose -f docker-compose.sonar.yml down",
+    "sonar:rules": "node sonar/configure-rules.mjs",
+    "sonar:prepare": "npm run coverage:all && npm --prefix frontend exec -- eslint . --format json --output-file eslint-report.json",
     "sonar:scan": "sonar-scanner-npm"
   },
   "devDependencies": {
