@@ -72,15 +72,26 @@ describe("NoteEditor", () => {
       const editor = screen.getByRole("textbox", { name: "Note Content" });
       const introParagraph = editor.querySelector("p");
       expect(introParagraph?.firstChild).not.toBeNull();
-      selectTextNode(introParagraph!.firstChild!, 0, 5);
+      selectTextNode(introParagraph!.firstChild!, 1, 5);
 
       const h2Button = screen.getByRole("button", { name: "H2" });
       await user.click(h2Button);
-      expect(editor.querySelector("h2")).toHaveTextContent("Intro line");
+      const headingEl = editor.querySelector("h2");
+      expect(headingEl).toHaveTextContent("Intro line");
+      const h2Selection = window.getSelection();
+      expect(h2Selection?.toString()).toBe("ntro");
+      expect(h2Selection?.getRangeAt(0).startOffset).toBe(1);
+      expect(h2Selection?.getRangeAt(0).endOffset).toBe(5);
 
+      selectTextNode(headingEl!.firstChild!, 3, 3);
       await user.click(h2Button);
       expect(editor.querySelector("h2")).toBeNull();
-      expect(editor.querySelector("p")).toHaveTextContent("Intro line");
+      const restoredParagraph = editor.querySelector("p");
+      expect(restoredParagraph).toHaveTextContent("Intro line");
+      const caretSelection = window.getSelection();
+      expect(caretSelection?.isCollapsed).toBe(true);
+      expect(caretSelection?.getRangeAt(0).startOffset).toBe(3);
+      expect(caretSelection?.getRangeAt(0).endOffset).toBe(3);
 
       const directLiText = editor.querySelector("ul > li")?.firstChild;
       expect(directLiText).not.toBeNull();

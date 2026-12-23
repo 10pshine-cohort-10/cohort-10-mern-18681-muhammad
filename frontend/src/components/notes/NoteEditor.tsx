@@ -322,12 +322,45 @@ const splitListByTouchedSet = (
   listEl.replaceWith(fragment);
 };
 
+const captureEditorRange = (
+  editorEl: HTMLDivElement,
+  selection: Selection | null,
+): Range | null => {
+  if (
+    selection &&
+    selection.rangeCount > 0 &&
+    editorEl.contains(selection.anchorNode)
+  ) {
+    return selection.getRangeAt(0).cloneRange();
+  }
+  return null;
+};
+
+const focusEditorPreservingSelection = (
+  editorEl: HTMLDivElement,
+  ensureRoot: () => void,
+): Selection | null => {
+  const selection = window.getSelection();
+  const capturedRange = captureEditorRange(editorEl, selection);
+  if (document.activeElement !== editorEl) {
+    editorEl.focus();
+  }
+  ensureRoot();
+  if (capturedRange && selection) {
+    selection.removeAllRanges();
+    selection.addRange(capturedRange);
+  }
+  return selection;
+};
+
 const applyToggleBlockUnits = (
   editorEl: HTMLDivElement,
   selection: Selection,
   targetTag: "H2" | "BLOCKQUOTE" | "PRE",
 ): void => {
   const activeRange = selection.getRangeAt(0);
+  const savedStartOffset = activeRange.startOffset;
+  const savedEndOffset = activeRange.endOffset;
   const markers: SelectionBoundaryMarkers = {
     startContainer: activeRange.startContainer,
     endContainer: activeRange.endContainer,
@@ -376,8 +409,8 @@ const applyToggleBlockUnits = (
     editorEl,
     selection,
     markers,
-    activeRange.startOffset,
-    activeRange.endOffset,
+    savedStartOffset,
+    savedEndOffset,
     low,
   );
 };
@@ -660,11 +693,12 @@ export function NoteEditor({
       return;
     }
 
-    editorEl.focus();
-    ensureRootParagraph();
+    const selection = focusEditorPreservingSelection(
+      editorEl,
+      ensureRootParagraph,
+    );
     normalizeWithSelection(editorEl);
 
-    const selection = window.getSelection();
     if (selection && selection.rangeCount > 0) {
       applyToggleBlockUnits(editorEl, selection, targetTag);
     }

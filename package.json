@@ -12,7 +12,7 @@
     "sonar:down": "docker compose -f docker-compose.sonar.yml down",
     "sonar:rules": "node sonar/configure-rules.mjs",
     "sonar:prepare": "npm run coverage:all && cd frontend && npx eslint . --format json --output-file eslint-report.json",
-    "sonar:scan": "sonar-scanner-npm"
+    "sonar:scan": "node sonar/configure-rules.mjs --verify && sonar-scanner-npm"
   },
   "devDependencies": {
     "@sonar/scan": "^5.1.0"
