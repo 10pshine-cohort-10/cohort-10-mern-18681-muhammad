@@ -75,6 +75,60 @@ const loadNotesPage = async (
   }
 };
 
+const mergeSortedTags = (prevTags: string[], notes: NoteItem[]): string[] => {
+  const merged = new Set(prevTags);
+  for (const item of notes) {
+    for (const tag of item.tags) {
+      merged.add(tag);
+    }
+  }
+  return Array.from(merged).sort((a, b) => a.localeCompare(b));
+};
+
+const getEmptyStateCopy = (
+  hasFilter: boolean,
+  isArchived: boolean,
+): { heading: string; description: string } => {
+  if (hasFilter) {
+    return {
+      heading: "No matching notes found",
+      description:
+        "Try adjusting your search keywords or clearing active filters.",
+    };
+  }
+  if (isArchived) {
+    return {
+      heading: "No archived notes yet",
+      description: "Notes you archive from your library will appear safely here.",
+    };
+  }
+  return {
+    heading: "Your workspace is clear",
+    description: "Capture your first idea, checklist, or technical snippet.",
+  };
+};
+
+const trapTabInDialog = (e: KeyboardEvent, dialogEl: HTMLDivElement): void => {
+  const focusables = Array.from(
+    dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+  );
+  if (focusables.length === 0) {
+    e.preventDefault();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const outsideDialog = !dialogEl.contains(document.activeElement);
+
+  if (e.shiftKey && (document.activeElement === first || outsideDialog)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (document.activeElement === last || outsideDialog)) {
+    e.preventDefault();
+    first.focus();
+  }
+};
+
 export function DashboardPage() {
   const { user } = useAuth();
 
@@ -178,15 +232,7 @@ export function DashboardPage() {
       setFetchError(null);
       setNotes(outcome.notes);
       setPagination(outcome.pagination);
-      setKnownTags((prev) => {
-        const merged = new Set(prev);
-        for (const item of outcome.notes) {
-          for (const tag of item.tags) {
-            merged.add(tag);
-          }
-        }
-        return Array.from(merged).sort();
-      });
+      setKnownTags((prev) => mergeSortedTags(prev, outcome.notes));
       setIsLoading(false);
     });
 
@@ -238,32 +284,7 @@ export function DashboardPage() {
       }
 
       if (e.key === "Tab" && deleteDialogRef.current) {
-        const focusables = Array.from(
-          deleteDialogRef.current.querySelectorAll<HTMLElement>(
-            FOCUSABLE_SELECTOR,
-          ),
-        );
-        if (focusables.length === 0) {
-          e.preventDefault();
-          return;
-        }
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey) {
-          if (
-            document.activeElement === first ||
-            !deleteDialogRef.current.contains(document.activeElement)
-          ) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (
-          document.activeElement === last ||
-          !deleteDialogRef.current.contains(document.activeElement)
-        ) {
-          e.preventDefault();
-          first.focus();
-        }
+        trapTabInDialog(e, deleteDialogRef.current);
       }
     };
 
@@ -465,6 +486,95 @@ export function DashboardPage() {
   const pinnedNotes = notes.filter((n) => n.isPinned);
   const regularNotes = notes.filter((n) => !n.isPinned);
   const anyModalOpen = profileOpen || isDeleteModalOpen;
+  const emptyStateCopy = getEmptyStateCopy(
+    Boolean(debouncedSearch || selectedTag),
+    isArchived,
+  );
+
+  const renderNoteCardsGrid = (items: NoteItem[]) => (
+    <div
+      className={`grid gap-4 sm:grid-cols-2 ${
+        isEditorOpen ? "xl:grid-cols-2" : "xl:grid-cols-3"
+      }`}
+    >
+      {items.map((note) => (
+        <NoteCard
+          key={note._id}
+          note={note}
+          isSelected={isEditorOpen && selectedNote?._id === note._id}
+          isBusy={pendingNoteIds.has(note._id)}
+          onSelect={handleSelectNote}
+          onTogglePin={(item) => void handleTogglePin(item)}
+          onToggleArchive={(item) => void handleToggleArchive(item)}
+          onDelete={(item) => setPendingDeleteNote(item)}
+        />
+      ))}
+    </div>
+  );
+
+  const renderNotesContent = () => {
+    if (isLoading && notes.length === 0) {
+      return (
+        <div
+          role="status"
+          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+        >
+          {[1, 2, 3, 4, 5, 6].map((slot) => (
+            <div
+              key={slot}
+              className="h-44 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] animate-pulse"
+            />
+          ))}
+        </div>
+      );
+    }
+
+    if (notes.length === 0) {
+      return (
+        <div className="rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-center space-y-3 max-w-md mx-auto mt-10">
+          <h2 className="text-base font-semibold">{emptyStateCopy.heading}</h2>
+          <p className="text-xs text-[var(--text-muted)]">
+            {emptyStateCopy.description}
+          </p>
+          {!isArchived && !debouncedSearch && !selectedTag && (
+            <button
+              type="button"
+              onClick={handleCreateNew}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] text-[var(--accent-fg)] text-xs font-semibold transition cursor-pointer"
+            >
+              <PlusIcon className="w-3.5 h-3.5" />
+              <span>Create Your First Note</span>
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-6">
+        {pinnedNotes.length > 0 && (
+          <section aria-label="Pinned notes" className="space-y-3">
+            <div className="flex items-center gap-1.5 font-mono-code text-[11px] uppercase tracking-wider text-[var(--accent-amber)]">
+              <PinIcon filled className="w-3.5 h-3.5" />
+              <span>Pinned ({pinnedNotes.length})</span>
+            </div>
+            {renderNoteCardsGrid(pinnedNotes)}
+          </section>
+        )}
+
+        {regularNotes.length > 0 && (
+          <section aria-label="All notes" className="space-y-3">
+            {pinnedNotes.length > 0 && (
+              <p className="font-mono-code text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                All Notes ({regularNotes.length})
+              </p>
+            )}
+            {renderNoteCardsGrid(regularNotes)}
+          </section>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="h-screen overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -528,113 +638,7 @@ export function DashboardPage() {
                 </div>
               )}
 
-              {isLoading && notes.length === 0 ? (
-                <div
-                  role="status"
-                  className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
-                >
-                  {[1, 2, 3, 4, 5, 6].map((slot) => (
-                    <div
-                      key={slot}
-                      className="h-44 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] animate-pulse"
-                    />
-                  ))}
-                </div>
-              ) : notes.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-center space-y-3 max-w-md mx-auto mt-10">
-                  <h2 className="text-base font-semibold">
-                    {debouncedSearch || selectedTag
-                      ? "No matching notes found"
-                      : isArchived
-                        ? "No archived notes yet"
-                        : "Your workspace is clear"}
-                  </h2>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    {debouncedSearch || selectedTag
-                      ? "Try adjusting your search keywords or clearing active filters."
-                      : isArchived
-                        ? "Notes you archive from your library will appear safely here."
-                        : "Capture your first idea, checklist, or technical snippet."}
-                  </p>
-                  {!isArchived && !debouncedSearch && !selectedTag && (
-                    <button
-                      type="button"
-                      onClick={handleCreateNew}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] text-[var(--accent-fg)] text-xs font-semibold transition cursor-pointer"
-                    >
-                      <PlusIcon className="w-3.5 h-3.5" />
-                      <span>Create Your First Note</span>
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  {pinnedNotes.length > 0 && (
-                    <section aria-label="Pinned notes" className="space-y-3">
-                      <div className="flex items-center gap-1.5 font-mono-code text-[11px] uppercase tracking-wider text-[var(--accent-amber)]">
-                        <PinIcon filled className="w-3.5 h-3.5" />
-                        <span>Pinned ({pinnedNotes.length})</span>
-                      </div>
-
-                      <div
-                        className={`grid gap-4 sm:grid-cols-2 ${
-                          isEditorOpen ? "xl:grid-cols-2" : "xl:grid-cols-3"
-                        }`}
-                      >
-                        {pinnedNotes.map((note) => (
-                          <NoteCard
-                            key={note._id}
-                            note={note}
-                            isSelected={
-                              isEditorOpen && selectedNote?._id === note._id
-                            }
-                            isBusy={pendingNoteIds.has(note._id)}
-                            onSelect={handleSelectNote}
-                            onTogglePin={(item) => void handleTogglePin(item)}
-                            onToggleArchive={(item) =>
-                              void handleToggleArchive(item)
-                            }
-                            onDelete={(item) => setPendingDeleteNote(item)}
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  )}
-
-                  {regularNotes.length > 0 && (
-                    <section aria-label="All notes" className="space-y-3">
-                      {pinnedNotes.length > 0 && (
-                        <p className="font-mono-code text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                          All Notes ({regularNotes.length})
-                        </p>
-                      )}
-
-                      <div
-                        className={`grid gap-4 sm:grid-cols-2 ${
-                          isEditorOpen ? "xl:grid-cols-2" : "xl:grid-cols-3"
-                        }`}
-                      >
-                        {regularNotes.map((note) => (
-                          <NoteCard
-                            key={note._id}
-                            note={note}
-                            isSelected={
-                              isEditorOpen && selectedNote?._id === note._id
-                            }
-                            isBusy={pendingNoteIds.has(note._id)}
-                            onSelect={handleSelectNote}
-                            onTogglePin={(item) => void handleTogglePin(item)}
-                            onToggleArchive={(item) =>
-                              void handleToggleArchive(item)
-                            }
-                            onDelete={(item) => setPendingDeleteNote(item)}
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  )}
-                </div>
-              )}
+              {renderNotesContent()}
 
               {pagination.totalPages > 1 && (
                 <nav
@@ -698,11 +702,11 @@ export function DashboardPage() {
                 Delete Note
               </h2>
               <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                Are you sure you want to permanently delete &ldquo;
+                {"Are you sure you want to permanently delete "}
                 <span className="font-medium text-[var(--text-primary)]">
-                  {pendingDeleteNote.title}
+                  {`\u201C${pendingDeleteNote.title}\u201D`}
                 </span>
-                &rdquo;? This action cannot be undone.
+                {"? This action cannot be undone."}
               </p>
             </div>
 

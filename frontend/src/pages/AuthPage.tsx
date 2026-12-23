@@ -208,6 +208,23 @@ function AuthHeroPanel() {
   );
 }
 
+const getSegmentColor = (score: number, segment: number): string => {
+  if (score < segment) {
+    return "var(--border-hairline)";
+  }
+  return score === 4 ? "var(--text-success)" : "var(--accent-amber)";
+};
+
+const getSubmitButtonLabel = (
+  isSubmitting: boolean,
+  isRegister: boolean,
+): string => {
+  if (isSubmitting) {
+    return isRegister ? "Creating account..." : "Signing in...";
+  }
+  return isRegister ? "Create Account" : "Sign In";
+};
+
 function PasswordStrengthMeter({ strength }: { strength: PasswordStrength }) {
   const rules = [
     { key: "len", label: "8-30c", met: strength.checks.lengthAndBytes },
@@ -224,12 +241,7 @@ function PasswordStrengthMeter({ strength }: { strength: PasswordStrength }) {
             key={segment}
             className="h-1.5 rounded-full transition-colors"
             style={{
-              backgroundColor:
-                strength.score >= segment
-                  ? strength.score === 4
-                    ? "var(--text-success)"
-                    : "var(--accent-amber)"
-                  : "var(--border-hairline)",
+              backgroundColor: getSegmentColor(strength.score, segment),
             }}
           />
         ))}
@@ -293,7 +305,7 @@ export function AuthPage({ mode }: AuthPageProps) {
   const switchMode = (nextMode: AuthMode) => {
     setErrorMessage(null);
     clearLogoutError();
-    navigate(nextMode === "login" ? "/login" : "/register");
+    void navigate(nextMode === "login" ? "/login" : "/register");
   };
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -321,7 +333,7 @@ export function AuthPage({ mode }: AuthPageProps) {
       } else {
         await login({ email: email.trim(), password });
       }
-      navigate(redirectTarget, { replace: true });
+      void navigate(redirectTarget, { replace: true });
     } catch (error) {
       setErrorMessage(extractAuthErrorMessage(error));
     } finally {
@@ -507,13 +519,7 @@ export function AuthPage({ mode }: AuthPageProps) {
                 disabled={isSubmitting}
                 className="w-full py-2.5 px-4 rounded-lg bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] disabled:opacity-60 disabled:cursor-not-allowed text-[var(--accent-fg)] text-sm font-semibold transition cursor-pointer"
               >
-                {isSubmitting
-                  ? isRegister
-                    ? "Creating account..."
-                    : "Signing in..."
-                  : isRegister
-                    ? "Create Account"
-                    : "Sign In"}
+                {getSubmitButtonLabel(isSubmitting, isRegister)}
               </button>
             </form>
           </div>
