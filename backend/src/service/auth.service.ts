@@ -89,7 +89,7 @@ export const loginUser = async ({
 }: ILoginInput): Promise<IAuthResult> => {
   try {
     const user = await findUserByEmail(email, true);
-    if (!user || !user.password) {
+    if (!user?.password) {
       throw new ApiError(401, "Invalid credentials");
     }
     const verifyPassword = await bcrypt.compare(password, user.password);
@@ -138,7 +138,7 @@ export const logout = async (token: string): Promise<{ message: string }> => {
       throw new ApiError(401, "Refresh Token is invalid or expired");
     }
     const session = await findSessionById(decoded.sessionId);
-    if (!session || session.refreshToken !== hashToken(token)) {
+    if (session?.refreshToken !== hashToken(token)) {
       throw new ApiError(401, "Refresh Token is invalid or expired");
     }
     await revokeSessionById(decoded.sessionId);
@@ -155,7 +155,7 @@ export const logoutAll = async (token: string): Promise<{ message: string }> => 
       throw new ApiError(401, "Refresh Token is invalid or expired");
     }
     const session = await findSessionById(decoded.sessionId);
-    if (!session || session.refreshToken !== hashToken(token)) {
+    if (session?.refreshToken !== hashToken(token)) {
       throw new ApiError(401, "Refresh Token is invalid or expired");
     }
     await revokedAllSessions(decoded.id);

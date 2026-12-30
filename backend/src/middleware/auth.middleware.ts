@@ -8,7 +8,7 @@ export const authValidate = async (req:Request, res:Response, next:NextFunction)
 :Promise<void> => {
   try {
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    if (!authHeader?.startsWith("Bearer ")) {
       throw new ApiError(401, "Access Token Required");
     }
     const accessToken = authHeader.split(" ")[1];

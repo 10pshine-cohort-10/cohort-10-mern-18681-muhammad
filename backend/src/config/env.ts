@@ -56,7 +56,7 @@ export interface IConfig {
 }
 
 export const config: IConfig = {
-  PORT: parseInt(process.env.PORT || "5000", 10),
+  PORT: Number.parseInt(process.env.PORT || "5000", 10),
   NODE_ENV: process.env.NODE_ENV || "development",
   MONGO_URI:
     process.env.MONGO_URI || "mongodb://localhost:27017/notes_app_10pearls",

@@ -96,10 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
     });
 
-    if (
-      !inFlightRestoreRef.current ||
-      inFlightRestoreRef.current.ownerGen !== getAuthGeneration()
-    ) {
+    if (inFlightRestoreRef.current?.ownerGen !== getAuthGeneration()) {
       const ownerGen = bumpAuthGeneration();
       const promise = runSessionRestore(ownerGen, () => {
         if (inFlightRestoreRef.current?.ownerGen === ownerGen) {

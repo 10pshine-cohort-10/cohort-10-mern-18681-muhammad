@@ -45,14 +45,14 @@ export const revokedAllSessions = async (userId:string |Types.ObjectId):Promise<
 
 export const findSessionById = async (sessionId:string |Types.ObjectId):Promise<ISessionDocument|null> => {
   try {
-    return sessionModel.findOne({ _id: sessionId, isRevoked: false });
+    return await sessionModel.findOne({ _id: sessionId, isRevoked: false });
   } catch (error) {
     throw error;
   }
 };
 export const revokeSessionById = async (sessionId:string | Types.ObjectId) :Promise<ISessionDocument|null> => {
   try {
-    return sessionModel.findByIdAndUpdate(sessionId, { isRevoked: true });
+    return await sessionModel.findByIdAndUpdate(sessionId, { isRevoked: true });
   } catch (error) {
     throw error;
   }

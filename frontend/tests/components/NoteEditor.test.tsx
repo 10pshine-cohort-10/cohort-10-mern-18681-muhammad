@@ -72,15 +72,26 @@ describe("NoteEditor", () => {
       const editor = screen.getByRole("textbox", { name: "Note Content" });
       const introParagraph = editor.querySelector("p");
       expect(introParagraph?.firstChild).not.toBeNull();
-      selectTextNode(introParagraph!.firstChild!, 0, 5);
+      selectTextNode(introParagraph!.firstChild!, 1, 5);
 
       const h2Button = screen.getByRole("button", { name: "H2" });
       await user.click(h2Button);
-      expect(editor.querySelector("h2")).toHaveTextContent("Intro line");
+      const headingEl = editor.querySelector("h2");
+      expect(headingEl).toHaveTextContent("Intro line");
+      const h2Selection = window.getSelection();
+      expect(h2Selection?.toString()).toBe("ntro");
+      expect(h2Selection?.getRangeAt(0).startOffset).toBe(1);
+      expect(h2Selection?.getRangeAt(0).endOffset).toBe(5);
 
+      selectTextNode(headingEl!.firstChild!, 3, 3);
       await user.click(h2Button);
       expect(editor.querySelector("h2")).toBeNull();
-      expect(editor.querySelector("p")).toHaveTextContent("Intro line");
+      const restoredParagraph = editor.querySelector("p");
+      expect(restoredParagraph).toHaveTextContent("Intro line");
+      const caretSelection = window.getSelection();
+      expect(caretSelection?.isCollapsed).toBe(true);
+      expect(caretSelection?.getRangeAt(0).startOffset).toBe(3);
+      expect(caretSelection?.getRangeAt(0).endOffset).toBe(3);
 
       const directLiText = editor.querySelector("ul > li")?.firstChild;
       expect(directLiText).not.toBeNull();
@@ -218,6 +229,62 @@ describe("NoteEditor", () => {
       );
     } catch (error: unknown) {
       throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    }
+  });
+
+  it("initializes empty editor paragraph on focus, handles link fallback, and blocks >50k content", async () => {
+    const origExec = document.execCommand;
+    const origQueryState = document.queryCommandState;
+    try {
+      const user = userEvent.setup();
+      document.execCommand = jest.fn().mockReturnValue(true);
+      document.queryCommandState = jest.fn().mockImplementation((cmd: string) => {
+        if (cmd === "italic") {
+          throw new Error("unsupported");
+        }
+        return cmd === "bold";
+      });
+
+      render(
+        <NoteEditor
+          note={null}
+          isSaving={false}
+          onSave={jest.fn().mockResolvedValue(undefined)}
+          onClose={jest.fn()}
+        />,
+      );
+
+      const titleInput = screen.getByLabelText("Note Title");
+      await user.type(titleInput, "Edge Cases");
+
+      const editor = screen.getByRole("textbox", { name: "Note Content" });
+      editor.innerHTML = "";
+      fireEvent.focus(editor);
+      expect(editor.innerHTML).toContain("<p><br></p>");
+
+      window.getSelection()?.removeAllRanges();
+      await user.click(screen.getByRole("button", { name: "Link" }));
+      const urlInput = screen.getByLabelText("Link URL");
+      await user.clear(urlInput);
+      await user.type(urlInput, "https://example.com");
+      await user.click(screen.getByRole("button", { name: "Apply" }));
+      expect(document.execCommand).toHaveBeenCalledWith(
+        "createLink",
+        false,
+        "https://example.com",
+      );
+
+      editor.innerHTML = `<p>${"a".repeat(50001)}</p>`;
+      fireEvent.input(editor);
+      await user.click(screen.getByRole("button", { name: "Create Note" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Content cannot exceed 50,000 characters.",
+      );
+    } catch (error: unknown) {
+      throw error instanceof Error ? error : new Error(String(error), { cause: error });
+    } finally {
+      document.execCommand = origExec;
+      document.queryCommandState = origQueryState;
     }
   });
 });

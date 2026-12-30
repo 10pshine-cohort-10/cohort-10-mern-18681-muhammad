@@ -1,0 +1,15 @@
+node_modules/
+.scannerwork/
+.sonar/
+coverage/
+dist/
+backend/coverage/
+frontend/coverage/
+backend/dist/
+frontend/dist/
+frontend/eslint-report.json
+.env
+.env.local
+.env.*.local
+*.log
+.sonartoken

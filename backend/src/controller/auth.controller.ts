@@ -174,11 +174,11 @@ export const refresh = async (
   }
 };
 
-export const getMe = async (
+export const getMe = (
   req: Request,
   res: Response,
   next: NextFunction,
-): Promise<void> => {
+): void => {
   try {
     res.status(200).json({
       success: true,

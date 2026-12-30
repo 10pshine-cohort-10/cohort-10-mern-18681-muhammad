@@ -86,19 +86,19 @@ api.interceptors.response.use(
       originalRequest._retry ||
       shouldSkipRefresh
     ) {
-      return Promise.reject(error);
+      throw error;
     }
 
     const requestGeneration =
       originalRequest._authGeneration ?? currentAuthGeneration;
     if (requestGeneration !== currentAuthGeneration) {
-      return Promise.reject(error);
+      throw error;
     }
 
     originalRequest._retry = true;
 
     try {
-      if (!activeRefresh || activeRefresh.generation !== requestGeneration) {
+      if (activeRefresh?.generation !== requestGeneration) {
         const genAtStart = requestGeneration;
         const promise = axios
           .post<RefreshResponse>(
@@ -123,7 +123,7 @@ api.interceptors.response.use(
 
       const freshToken = await activeRefresh.promise;
       if (requestGeneration !== currentAuthGeneration) {
-        return Promise.reject(new Error("Session changed during token refresh."));
+        throw new Error("Session changed during token refresh.");
       }
 
       originalRequest.headers.Authorization = `Bearer ${freshToken}`;
@@ -138,7 +138,7 @@ api.interceptors.response.use(
           onUnauthorizedCallback();
         }
       }
-      return Promise.reject(refreshError);
+      throw refreshError;
     }
   },
 );

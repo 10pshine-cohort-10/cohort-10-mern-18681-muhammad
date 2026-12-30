@@ -96,7 +96,11 @@ const normalizeEditorBlocks = (editorEl: HTMLDivElement): void => {
       for (const item of inlineBuffer) {
         p.appendChild(item);
       }
-      editorEl.insertBefore(p, beforeNode);
+      if (beforeNode) {
+        beforeNode.before(p);
+      } else {
+        editorEl.append(p);
+      }
     }
     inlineBuffer = [];
   };
@@ -178,6 +182,369 @@ const findEditableUnit = (
   return topLevelListItem ?? fallbackDirectChild;
 };
 
+interface SelectionBoundaryMarkers {
+  startContainer: Node;
+  endContainer: Node;
+}
+
+const getSaveButtonLabel = (isSaving: boolean, isEditing: boolean): string => {
+  if (isSaving) {
+    return "Saving...";
+  }
+  return isEditing ? "Save Changes" : "Create Note";
+};
+
+const execEditorCommand = (command: string, value?: string): void => {
+  if (typeof document.execCommand === "function") {
+    document.execCommand(command, false, value);
+  }
+};
+
+const queryCommandSafe = (command: string): boolean => {
+  if (typeof document.queryCommandState !== "function") {
+    return false;
+  }
+  try {
+    return document.queryCommandState(command);
+  } catch {
+    return false;
+  }
+};
+
+const detectSelectionBlockTag = (
+  editorEl: HTMLDivElement,
+  selection: Selection | null,
+): ActiveFormats["blockTag"] => {
+  if (!selection || selection.rangeCount === 0) {
+    return "P";
+  }
+  let current: Node | null = selection.anchorNode;
+  while (current && current !== editorEl) {
+    if (current instanceof HTMLElement) {
+      const tag = current.tagName.toUpperCase();
+      if (tag === "H2" || tag === "BLOCKQUOTE" || tag === "PRE") {
+        return tag;
+      }
+    }
+    current = current.parentNode;
+  }
+  return "P";
+};
+
+const createConvertedElement = (
+  source: HTMLElement,
+  nextTagName: string,
+  markers: SelectionBoundaryMarkers,
+): HTMLElement => {
+  const replacement = document.createElement(nextTagName);
+  replacement.append(...Array.from(source.childNodes));
+  if (!replacement.hasChildNodes()) {
+    replacement.innerHTML = "<br>";
+  }
+  if (markers.startContainer === source) {
+    markers.startContainer = replacement;
+  }
+  if (markers.endContainer === source) {
+    markers.endContainer = replacement;
+  }
+  return replacement;
+};
+
+const convertBlockUnit = (
+  unit: HTMLElement,
+  nextTagName: string,
+  markers: SelectionBoundaryMarkers,
+): void => {
+  if (unit.tagName.toLowerCase() === nextTagName) {
+    return;
+  }
+  const replacement = createConvertedElement(unit, nextTagName, markers);
+  unit.replaceWith(replacement);
+};
+
+const detachNestedLists = (item: HTMLElement): HTMLElement[] => {
+  const nestedLists = Array.from(item.children).filter(
+    (child): child is HTMLElement =>
+      child instanceof HTMLElement &&
+      (child.tagName.toUpperCase() === "UL" ||
+        child.tagName.toUpperCase() === "OL"),
+  );
+  for (const nested of nestedLists) {
+    item.removeChild(nested);
+  }
+  return nestedLists;
+};
+
+const appendUntouchedListItem = (
+  fragment: DocumentFragment,
+  untouchedBucket: HTMLElement | null,
+  listTag: string,
+  item: HTMLElement,
+): HTMLElement => {
+  const bucket = untouchedBucket ?? document.createElement(listTag);
+  if (!untouchedBucket) {
+    fragment.appendChild(bucket);
+  }
+  bucket.appendChild(item);
+  return bucket;
+};
+
+const splitListByTouchedSet = (
+  listEl: HTMLElement,
+  touchedSet: Set<HTMLElement>,
+  nextTagName: string,
+  markers: SelectionBoundaryMarkers,
+): void => {
+  const listTag = listEl.tagName.toLowerCase();
+  const fragment = document.createDocumentFragment();
+  let untouchedListBucket: HTMLElement | null = null;
+
+  for (const item of Array.from(listEl.children)) {
+    if (!(item instanceof HTMLElement)) {
+      continue;
+    }
+    if (!touchedSet.has(item)) {
+      untouchedListBucket = appendUntouchedListItem(
+        fragment,
+        untouchedListBucket,
+        listTag,
+        item,
+      );
+      continue;
+    }
+
+    untouchedListBucket = null;
+    const nestedLists = detachNestedLists(item);
+    const replacement = createConvertedElement(item, nextTagName, markers);
+    fragment.append(replacement, ...nestedLists);
+  }
+
+  listEl.replaceWith(fragment);
+};
+
+const captureEditorRange = (
+  editorEl: HTMLDivElement,
+  selection: Selection | null,
+): Range | null => {
+  if (
+    selection &&
+    selection.rangeCount > 0 &&
+    editorEl.contains(selection.anchorNode)
+  ) {
+    return selection.getRangeAt(0).cloneRange();
+  }
+  return null;
+};
+
+const focusEditorPreservingSelection = (
+  editorEl: HTMLDivElement,
+  ensureRoot: () => void,
+): Selection | null => {
+  const selection = window.getSelection();
+  const capturedRange = captureEditorRange(editorEl, selection);
+  if (document.activeElement !== editorEl) {
+    editorEl.focus();
+  }
+  ensureRoot();
+  if (capturedRange && selection) {
+    selection.removeAllRanges();
+    selection.addRange(capturedRange);
+  }
+  return selection;
+};
+
+const applyToggleBlockUnits = (
+  editorEl: HTMLDivElement,
+  selection: Selection,
+  targetTag: "H2" | "BLOCKQUOTE" | "PRE",
+): void => {
+  const activeRange = selection.getRangeAt(0);
+  const savedStartOffset = activeRange.startOffset;
+  const savedEndOffset = activeRange.endOffset;
+  const markers: SelectionBoundaryMarkers = {
+    startContainer: activeRange.startContainer,
+    endContainer: activeRange.endContainer,
+  };
+
+  const allUnits = getEditableBlockUnits(editorEl);
+  const startUnit =
+    findEditableUnit(editorEl, markers.startContainer) ?? allUnits[0] ?? null;
+  const endUnit =
+    findEditableUnit(editorEl, markers.endContainer) ?? startUnit;
+
+  if (!startUnit || !endUnit) {
+    return;
+  }
+
+  const startIdx = allUnits.indexOf(startUnit);
+  const endIdx = allUnits.indexOf(endUnit);
+  const low = Math.min(startIdx, endIdx);
+  const high = Math.max(startIdx, endIdx);
+  const touchedUnits = allUnits.slice(low, high + 1);
+  const touchedSet = new Set(touchedUnits);
+
+  const allAlreadyTarget = touchedUnits.every(
+    (unit) => unit.tagName.toUpperCase() === targetTag,
+  );
+  const nextTagName = allAlreadyTarget ? "p" : targetTag.toLowerCase();
+
+  const touchedLists = new Set<HTMLElement>();
+  for (const unit of touchedUnits) {
+    if (
+      unit.tagName.toUpperCase() === "LI" &&
+      unit.parentElement &&
+      unit.parentElement !== editorEl
+    ) {
+      touchedLists.add(unit.parentElement);
+    } else {
+      convertBlockUnit(unit, nextTagName, markers);
+    }
+  }
+
+  for (const listEl of touchedLists) {
+    splitListByTouchedSet(listEl, touchedSet, nextTagName, markers);
+  }
+
+  restoreToggleSelection(
+    editorEl,
+    selection,
+    markers,
+    savedStartOffset,
+    savedEndOffset,
+    low,
+  );
+};
+
+const buildValidatedNotePayload = (
+  rawTitle: string,
+  rawHtml: string,
+  tags: string[],
+  isEditing: boolean,
+  hasLocalPinEdit: boolean,
+  effectiveIsPinned: boolean,
+): { payload?: CreateNotePayload | UpdateNotePayload; error?: string } => {
+  const trimmedTitle = rawTitle.trim();
+  if (!trimmedTitle) {
+    return { error: "Title is required." };
+  }
+
+  const sanitizedHtml = DOMPurify.sanitize(rawHtml, EDITOR_SANITIZE_CONFIG);
+  const plainCheck = DOMPurify.sanitize(sanitizedHtml, { ALLOWED_TAGS: [] })
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!plainCheck) {
+    return { error: "Note content is required." };
+  }
+  if (sanitizedHtml.length > 50000) {
+    return { error: "Content cannot exceed 50,000 characters." };
+  }
+
+  if (isEditing) {
+    return {
+      payload: {
+        title: trimmedTitle,
+        content: sanitizedHtml,
+        tags,
+        ...(hasLocalPinEdit ? { isPinned: effectiveIsPinned } : {}),
+      },
+    };
+  }
+  return {
+    payload: {
+      title: trimmedTitle,
+      content: sanitizedHtml,
+      tags,
+      isPinned: effectiveIsPinned,
+    },
+  };
+};
+
+const restoreToggleSelection = (
+  editorEl: HTMLDivElement,
+  selection: Selection,
+  markers: SelectionBoundaryMarkers,
+  startOffset: number,
+  endOffset: number,
+  fallbackIndex: number,
+): void => {
+  const restoredRange = document.createRange();
+  try {
+    restoredRange.setStart(
+      markers.startContainer,
+      Math.min(
+        startOffset,
+        markers.startContainer.childNodes.length ||
+          (markers.startContainer.textContent?.length ?? 0),
+      ),
+    );
+    restoredRange.setEnd(
+      markers.endContainer,
+      Math.min(
+        endOffset,
+        markers.endContainer.childNodes.length ||
+          (markers.endContainer.textContent?.length ?? 0),
+      ),
+    );
+    selection.removeAllRanges();
+    selection.addRange(restoredRange);
+  } catch {
+    const fallbackBlock =
+      editorEl.children[fallbackIndex] ?? editorEl.firstElementChild;
+    if (fallbackBlock) {
+      restoredRange.selectNodeContents(fallbackBlock);
+      restoredRange.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(restoredRange);
+    }
+  }
+};
+
+const insertLinkAnchorAtSelection = (
+  selection: Selection | null,
+  savedRange: Range | null,
+  url: string,
+  fallbackCreateLink: (trimmedUrl: string) => void,
+): void => {
+  if (!savedRange || !selection) {
+    fallbackCreateLink(url);
+    return;
+  }
+
+  selection.removeAllRanges();
+  selection.addRange(savedRange);
+
+  if (!savedRange.collapsed) {
+    fallbackCreateLink(url);
+    return;
+  }
+
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.target = "_blank";
+  anchor.rel = "noopener noreferrer";
+  anchor.textContent = url;
+  const spaceNode = document.createTextNode(" ");
+  savedRange.insertNode(spaceNode);
+  savedRange.insertNode(anchor);
+  savedRange.setStartAfter(spaceNode);
+  savedRange.collapse(true);
+};
+
+const getToolbarButtonClass = (
+  isActive: boolean,
+  extraClass = "",
+): string => {
+  const baseClass =
+    "px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50";
+  const stateClass = isActive
+    ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
+    : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]";
+  return extraClass
+    ? `${baseClass} ${extraClass} ${stateClass}`
+    : `${baseClass} ${stateClass}`;
+};
+
 export function NoteEditor({
   note,
   isSaving,
@@ -207,32 +574,6 @@ export function NoteEditor({
     DOMPurify.sanitize(note?.content ?? "", EDITOR_SANITIZE_CONFIG),
   );
 
-  const execEditorCommand = (command: string, value?: string): void => {
-    if (typeof document.execCommand === "function") {
-      document.execCommand(command, false, value);
-    }
-  };
-
-  const detectBlockTag = (): ActiveFormats["blockTag"] => {
-    const selection = window.getSelection();
-    const editorEl = editorRef.current;
-    if (!selection || selection.rangeCount === 0 || !editorEl) {
-      return "P";
-    }
-
-    let current: Node | null = selection.anchorNode;
-    while (current && current !== editorEl) {
-      if (current instanceof HTMLElement) {
-        const tag = current.tagName.toUpperCase();
-        if (tag === "H2" || tag === "BLOCKQUOTE" || tag === "PRE") {
-          return tag;
-        }
-      }
-      current = current.parentNode;
-    }
-    return "P";
-  };
-
   const refreshActiveFormats = () => {
     const editorEl = editorRef.current;
     const selection = window.getSelection();
@@ -245,24 +586,13 @@ export function NoteEditor({
       return;
     }
 
-    const queryState = (cmd: string): boolean => {
-      if (typeof document.queryCommandState !== "function") {
-        return false;
-      }
-      try {
-        return document.queryCommandState(cmd);
-      } catch {
-        return false;
-      }
-    };
-
     setActiveFormats({
-      bold: queryState("bold"),
-      italic: queryState("italic"),
-      underline: queryState("underline"),
-      unorderedList: queryState("insertUnorderedList"),
-      orderedList: queryState("insertOrderedList"),
-      blockTag: detectBlockTag(),
+      bold: queryCommandSafe("bold"),
+      italic: queryCommandSafe("italic"),
+      underline: queryCommandSafe("underline"),
+      unorderedList: queryCommandSafe("insertUnorderedList"),
+      orderedList: queryCommandSafe("insertOrderedList"),
+      blockTag: detectSelectionBlockTag(editorEl, selection),
     });
   };
 
@@ -363,151 +693,14 @@ export function NoteEditor({
       return;
     }
 
-    editorEl.focus();
-    ensureRootParagraph();
+    const selection = focusEditorPreservingSelection(
+      editorEl,
+      ensureRootParagraph,
+    );
     normalizeWithSelection(editorEl);
 
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0) {
-      syncEditorContent();
-      refreshActiveFormats();
-      return;
-    }
-
-    const activeRange = selection.getRangeAt(0);
-    let startContainer = activeRange.startContainer;
-    const startOffset = activeRange.startOffset;
-    let endContainer = activeRange.endContainer;
-    const endOffset = activeRange.endOffset;
-
-    const allUnits = getEditableBlockUnits(editorEl);
-    const startUnit =
-      findEditableUnit(editorEl, startContainer) ?? allUnits[0] ?? null;
-    const endUnit = findEditableUnit(editorEl, endContainer) ?? startUnit;
-
-    if (!startUnit || !endUnit) {
-      syncEditorContent();
-      refreshActiveFormats();
-      return;
-    }
-
-    const startIdx = allUnits.indexOf(startUnit);
-    const endIdx = allUnits.indexOf(endUnit);
-    const low = Math.min(startIdx, endIdx);
-    const high = Math.max(startIdx, endIdx);
-    const touchedUnits = allUnits.slice(low, high + 1);
-    const touchedSet = new Set(touchedUnits);
-
-    const allAlreadyTarget = touchedUnits.every(
-      (unit) => unit.tagName.toUpperCase() === targetTag,
-    );
-    const nextTagName = allAlreadyTarget ? "p" : targetTag.toLowerCase();
-
-    const touchedLists = new Set<HTMLElement>();
-    for (const unit of touchedUnits) {
-      if (
-        unit.tagName.toUpperCase() === "LI" &&
-        unit.parentElement &&
-        unit.parentElement !== editorEl
-      ) {
-        touchedLists.add(unit.parentElement);
-      } else if (unit.tagName.toLowerCase() !== nextTagName) {
-        const replacement = document.createElement(nextTagName);
-        while (unit.firstChild) {
-          replacement.appendChild(unit.firstChild);
-        }
-        if (!replacement.hasChildNodes()) {
-          replacement.innerHTML = "<br>";
-        }
-        if (startContainer === unit) {
-          startContainer = replacement;
-        }
-        if (endContainer === unit) {
-          endContainer = replacement;
-        }
-        unit.replaceWith(replacement);
-      }
-    }
-
-    for (const listEl of touchedLists) {
-      const listTag = listEl.tagName.toLowerCase();
-      const fragment = document.createDocumentFragment();
-      let untouchedListBucket: HTMLElement | null = null;
-
-      for (const item of Array.from(listEl.children)) {
-        if (!(item instanceof HTMLElement)) {
-          continue;
-        }
-        if (touchedSet.has(item)) {
-          untouchedListBucket = null;
-          const nestedLists = Array.from(item.children).filter(
-            (child): child is HTMLElement =>
-              child instanceof HTMLElement &&
-              (child.tagName.toUpperCase() === "UL" ||
-                child.tagName.toUpperCase() === "OL"),
-          );
-          for (const nested of nestedLists) {
-            item.removeChild(nested);
-          }
-
-          const replacement = document.createElement(nextTagName);
-          while (item.firstChild) {
-            replacement.appendChild(item.firstChild);
-          }
-          if (!replacement.hasChildNodes()) {
-            replacement.innerHTML = "<br>";
-          }
-          if (startContainer === item) {
-            startContainer = replacement;
-          }
-          if (endContainer === item) {
-            endContainer = replacement;
-          }
-          fragment.appendChild(replacement);
-          for (const nested of nestedLists) {
-            fragment.appendChild(nested);
-          }
-        } else {
-          if (!untouchedListBucket) {
-            untouchedListBucket = document.createElement(listTag);
-            fragment.appendChild(untouchedListBucket);
-          }
-          untouchedListBucket.appendChild(item);
-        }
-      }
-
-      listEl.replaceWith(fragment);
-    }
-
-    const restoredRange = document.createRange();
-    try {
-      restoredRange.setStart(
-        startContainer,
-        Math.min(
-          startOffset,
-          startContainer.childNodes.length ||
-            (startContainer.textContent?.length ?? 0),
-        ),
-      );
-      restoredRange.setEnd(
-        endContainer,
-        Math.min(
-          endOffset,
-          endContainer.childNodes.length ||
-            (endContainer.textContent?.length ?? 0),
-        ),
-      );
-      selection.removeAllRanges();
-      selection.addRange(restoredRange);
-    } catch {
-      const fallbackBlock =
-        editorEl.children[low] ?? editorEl.firstElementChild;
-      if (fallbackBlock) {
-        restoredRange.selectNodeContents(fallbackBlock);
-        restoredRange.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(restoredRange);
-      }
+    if (selection && selection.rangeCount > 0) {
+      applyToggleBlockUnits(editorEl, selection, targetTag);
     }
 
     syncEditorContent();
@@ -541,29 +734,12 @@ export function NoteEditor({
     }
 
     editorRef.current?.focus();
-    const selection = window.getSelection();
-
-    if (savedRangeRef.current && selection) {
-      selection.removeAllRanges();
-      selection.addRange(savedRangeRef.current);
-
-      if (savedRangeRef.current.collapsed) {
-        const anchor = document.createElement("a");
-        anchor.href = trimmed;
-        anchor.target = "_blank";
-        anchor.rel = "noopener noreferrer";
-        anchor.textContent = trimmed;
-        const spaceNode = document.createTextNode(" ");
-        savedRangeRef.current.insertNode(spaceNode);
-        savedRangeRef.current.insertNode(anchor);
-        savedRangeRef.current.setStartAfter(spaceNode);
-        savedRangeRef.current.collapse(true);
-      } else {
-        execEditorCommand("createLink", trimmed);
-      }
-    } else {
-      execEditorCommand("createLink", trimmed);
-    }
+    insertLinkAnchorAtSelection(
+      window.getSelection(),
+      savedRangeRef.current,
+      trimmed,
+      (url) => execEditorCommand("createLink", url),
+    );
 
     syncEditorContent();
     refreshActiveFormats();
@@ -608,46 +784,21 @@ export function NoteEditor({
     setErrorMessage(null);
     setSavedToast(false);
 
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      setErrorMessage("Title is required.");
-      return;
-    }
-
     syncEditorContent();
-    const sanitizedHtml = DOMPurify.sanitize(
+    const { payload, error } = buildValidatedNotePayload(
+      title,
       htmlContentRef.current,
-      EDITOR_SANITIZE_CONFIG,
+      tags,
+      isEditing,
+      hasLocalPinEdit,
+      effectiveIsPinned,
     );
-    const plainCheck = DOMPurify.sanitize(sanitizedHtml, { ALLOWED_TAGS: [] })
-      .replace(/\s+/g, " ")
-      .trim();
-
-    if (!plainCheck) {
-      setErrorMessage("Note content is required.");
-      return;
-    }
-
-    if (sanitizedHtml.length > 50000) {
-      setErrorMessage("Content cannot exceed 50,000 characters.");
+    if (!payload) {
+      setErrorMessage(error ?? "Unable to validate note.");
       return;
     }
 
     try {
-      const payload: CreateNotePayload | UpdateNotePayload = isEditing
-        ? {
-            title: trimmedTitle,
-            content: sanitizedHtml,
-            tags,
-            ...(hasLocalPinEdit ? { isPinned: effectiveIsPinned } : {}),
-          }
-        : {
-            title: trimmedTitle,
-            content: sanitizedHtml,
-            tags,
-            isPinned: effectiveIsPinned,
-          };
-
       await onSave(payload, note?._id);
       setHasLocalPinEdit(false);
       setLocalPinned(effectiveIsPinned);
@@ -758,11 +909,10 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleBlockFormat("H2")}
               aria-pressed={activeFormats.blockTag === "H2"}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50 ${
-                activeFormats.blockTag === "H2"
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(
+                activeFormats.blockTag === "H2",
+                "font-semibold",
+              )}
             >
               H2
             </button>
@@ -772,11 +922,7 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("bold")}
               aria-pressed={activeFormats.bold}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
-                activeFormats.bold
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(activeFormats.bold, "font-bold")}
             >
               B
             </button>
@@ -786,11 +932,10 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("italic")}
               aria-pressed={activeFormats.italic}
-              className={`px-2.5 py-1 rounded-lg text-xs italic font-serif transition cursor-pointer disabled:opacity-50 ${
-                activeFormats.italic
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(
+                activeFormats.italic,
+                "italic font-serif",
+              )}
             >
               I
             </button>
@@ -800,11 +945,10 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("underline")}
               aria-pressed={activeFormats.underline}
-              className={`px-2.5 py-1 rounded-lg text-xs underline transition cursor-pointer disabled:opacity-50 ${
-                activeFormats.underline
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(
+                activeFormats.underline,
+                "underline",
+              )}
             >
               U
             </button>
@@ -814,11 +958,7 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("insertUnorderedList")}
               aria-pressed={activeFormats.unorderedList}
-              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50 ${
-                activeFormats.unorderedList
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(activeFormats.unorderedList)}
             >
               &bull; List
             </button>
@@ -828,11 +968,7 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => applyFormat("insertOrderedList")}
               aria-pressed={activeFormats.orderedList}
-              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50 ${
-                activeFormats.orderedList
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(activeFormats.orderedList)}
             >
               1. List
             </button>
@@ -842,11 +978,9 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleBlockFormat("BLOCKQUOTE")}
               aria-pressed={activeFormats.blockTag === "BLOCKQUOTE"}
-              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50 ${
-                activeFormats.blockTag === "BLOCKQUOTE"
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(
+                activeFormats.blockTag === "BLOCKQUOTE",
+              )}
             >
               &ldquo; Quote
             </button>
@@ -856,11 +990,10 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleBlockFormat("PRE")}
               aria-pressed={activeFormats.blockTag === "PRE"}
-              className={`px-2.5 py-1 rounded-lg font-mono-code text-xs transition cursor-pointer disabled:opacity-50 ${
-                activeFormats.blockTag === "PRE"
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(
+                activeFormats.blockTag === "PRE",
+                "font-mono-code",
+              )}
             >
               &lt;/&gt;
             </button>
@@ -870,11 +1003,7 @@ export function NoteEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={openLinkBar}
               aria-pressed={linkBarOpen}
-              className={`px-2.5 py-1 rounded-lg text-xs transition cursor-pointer disabled:opacity-50 ${
-                linkBarOpen
-                  ? "bg-[var(--accent-amber)]/20 text-[var(--accent-amber)]"
-                  : "hover:bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              }`}
+              className={getToolbarButtonClass(linkBarOpen)}
             >
               Link
             </button>
@@ -932,6 +1061,7 @@ export function NoteEditor({
               contentEditable={!isSaving}
               suppressContentEditableWarning
               role="textbox"
+              tabIndex={isSaving ? -1 : 0}
               aria-multiline="true"
               aria-disabled={isSaving}
               aria-label="Note Content"
@@ -1011,11 +1141,7 @@ export function NoteEditor({
             disabled={isSaving}
             className="px-5 py-2 rounded-lg bg-[var(--accent-amber)] hover:bg-[var(--accent-amber-hover)] disabled:opacity-60 disabled:cursor-not-allowed text-[var(--accent-fg)] text-xs font-semibold transition cursor-pointer"
           >
-            {isSaving
-              ? "Saving..."
-              : isEditing
-                ? "Save Changes"
-                : "Create Note"}
+            {getSaveButtonLabel(isSaving, isEditing)}
           </button>
         </div>
       </form>
